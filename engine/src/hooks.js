@@ -9,6 +9,13 @@
 //   :passageinit - a scene is about to be drawn: the engine puts the party in
 //                  ($char, $lead, $picked) and counts what the click changed
 //   :passageend  - the scene is drawn: the engine reads the result
+//
+// They also turn on SugarCube's seeded random numbers (State.prng), with a seed
+// the engine makes (play.js) and takes back out of the page at once. SugarCube
+// keeps the seed in the state it saves and each scene's count of numbers drawn
+// before it, so a scene shown again for a click draws the same numbers as when
+// the player saw it: the same text and the same choices (APP_INTEGRATION_HEADLESS.md
+// "Random numbers in a story"). On a step SugarCube puts the saved seed back.
 exports.ENGINE_HOOKS = `
 ;(function () {
 	if (typeof Config === 'undefined' || typeof $ === 'undefined') {
@@ -17,6 +24,11 @@ exports.ENGINE_HOOKS = `
 	Config.history.maxStates = 1;
 	Config.history.controls = false;
 	Config.debug = false;
+
+	if (window.__wud) {
+		State.prng.init(window.__wud.seed);
+		delete window.__wud.seed;
+	}
 
 	function nameOf(ev) {
 		return ev && ev.passage ? ev.passage.name || ev.passage.title : '';

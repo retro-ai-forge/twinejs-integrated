@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {story, withTags, party, Player, text, ALRIK, BRENA} = require('./helpers');
+const {ENGINE_VERSION} = require('../src/version');
 
 test('start shows the start scene with the party, and its choices', async () => {
 	const player = new Player(
@@ -14,7 +15,7 @@ test('start shows the start scene with the party, and its choices', async () => 
 	);
 	const answer = await player.start();
 	assert.equal(answer.status, 'ok');
-	assert.equal(answer.engineVersion, '1');
+	assert.equal(answer.engineVersion, ENGINE_VERSION);
 	assert.deepEqual(answer.scene, {name: 'Start', tags: []});
 	assert.match(text(answer), /Hello Alrik and Brena\./);
 	assert.deepEqual(answer.choices, [{label: 'Go on'}, {label: 'Wait'}]);
@@ -137,6 +138,65 @@ test('a number rolled in the scene text is the one the button sees', async () =>
 	assert.equal(JSON.parse(next.state).active.seen, rolled);
 });
 
+test('a scene shown again draws the same numbers as when the player saw it', async () => {
+	// A click that stays in the scene answers with the scene shown again for it.
+	const player = new Player(
+		story({
+			Start: '<<set _n to random(1, 1000000)>>Rolled _n.\n<<link "Look again">><</link>>\n[[Go on|Next]]',
+			Next: 'x<<set $isEnding to "success">>'
+		})
+	);
+	const seen = text(await player.start());
+	for (let i = 0; i < 3; i++) {
+		assert.equal(text(await player.click('Look again')), seen);
+	}
+});
+
+test('the same text in two branches clicks the branch the player saw', async () => {
+	const scenes = {
+		Start:
+			'<<set _win to random(1, 2)>>' +
+			'<<if _win is 1>>You win.<<button "Go on">><<goto "Won">><</button>>' +
+			'<<else>>You lose.<<button "Go on">><<goto "Lost">><</button>><</if>>',
+		Won: 'Won.<<set $isEnding to "success">>',
+		Lost: 'Lost.<<set $isEnding to "failure">>'
+	};
+	const outcomes = new Set();
+	for (let i = 0; i < 12; i++) {
+		const player = new Player(story(scenes));
+		const won = /You win/.test(text(await player.start()));
+		const next = await player.click('Go on');
+		assert.equal(next.scene.name, won ? 'Won' : 'Lost');
+		outcomes.add(won);
+	}
+	assert.equal(outcomes.size, 2, 'both branches came up');
+});
+
+test('a click that stays in the scene draws new numbers each time', async () => {
+	const player = new Player(
+		story({
+			Start: '<<link "Roll">><<set $last to random(1, 1000000)>><</link>>\n[[Go on|Next]]',
+			Next: 'x<<set $isEnding to "success">>'
+		})
+	);
+	await player.start();
+	const rolls = new Set();
+	for (let i = 0; i < 3; i++) {
+		await player.click('Roll');
+		rolls.add(JSON.parse(player.state).active.last);
+	}
+	assert.equal(rolls.size, 3);
+});
+
+test('every run gets its own seed', async () => {
+	const scenes = {Start: '<<set $n to random(1, 1000000)>>x\n[[Go on|Next]]', Next: 'x<<set $isEnding to "success">>'};
+	const first = new Player(story(scenes));
+	const second = new Player(story(scenes));
+	await first.start();
+	await second.start();
+	assert.notEqual(JSON.parse(first.state).active.n, JSON.parse(second.state).active.n);
+});
+
 test('Legend changes are counted once: the click and the new scene, never the re-shown one', async () => {
 	const player = new Player(
 		story({
@@ -214,15 +274,29 @@ test('random jumps land in one of their scenes', async () => {
 		Page3: 'Three.<<set $isEnding to "success">>'
 	});
 	const reached = new Set();
-	const player = new Player(storyDoc);
-	await player.start();
-	const startState = player.state;
 	for (let i = 0; i < 12; i++) {
-		player.state = startState;
+		const player = new Player(storyDoc);
+		await player.start();
 		reached.add((await player.click('Turn the page')).scene.name);
 	}
 	assert.ok([...reached].every(name => ['Page1', 'Page2', 'Page3'].includes(name)), [...reached].join());
 	assert.ok(reached.size >= 2);
+});
+
+test('the same saved state and click land in the same scene: a retry never rolls again', async () => {
+	const player = new Player(
+		story({
+			Start: '<<button "Turn the page">><<goto `"Page" + random(1, 100)`>><</button>>',
+			...Object.fromEntries(Array.from({length: 100}, (_, i) => [`Page${i + 1}`, 'x<<set $isEnding to "success">>']))
+		})
+	);
+	await player.start();
+	const startState = player.state;
+	const first = (await player.click('Turn the page')).scene.name;
+	for (let i = 0; i < 3; i++) {
+		player.state = startState;
+		assert.equal((await player.click('Turn the page')).scene.name, first);
+	}
 });
 
 test('visited() counts across steps', async () => {

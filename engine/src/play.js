@@ -7,16 +7,24 @@
 //   active  - the story variables as they are now, which also holds what a
 //             click that stayed in the scene changed (SugarCube saves only when
 //             the story moves to a new scene)
+//   pull    - how many seeded random numbers were drawn by the end of the call
 // A step restores the session, lets SugarCube show the scene again, then puts
 // the active variables back in place (the same objects, so references such as
 // a loop's _c stay valid). The click then acts on exactly the values the player
 // had, also a number rolled in the scene's text.
+//
+// Random numbers are seeded (hooks.js): the scene shown again draws the same
+// numbers as when the player saw it, so it shows the same text and choices.
+// SugarCube counts the numbers drawn only up to the start of a scene, so after
+// showing it again the generator is moved on to `pull`: a click that stayed in
+// the scene before doesn't draw the same numbers again.
 //
 // Legend changes are counted once: those the click wrote (from the restored
 // values to the moment the next scene begins) plus those the new scene's own
 // text wrote (from the fresh party data to the end of the scene). The re-shown
 // scene's changes were counted when it was first shown.
 
+const crypto = require('crypto');
 const {JSDOM, VirtualConsole} = require('jsdom');
 const shims = require('./shims');
 const clean = require('./clean');
@@ -100,6 +108,9 @@ class Run {
 					window.sessionStorage.setItem(name, value);
 				}
 				window.__wud = {
+					// Read and removed by the engine's lines in the page (hooks.js).
+					// On a step SugarCube replaces it with the seed it saved.
+					seed: crypto.randomBytes(16).toString('hex'),
 					passageInit: name => {
 						this.inits += 1;
 						if (this.onInit) {
@@ -285,7 +296,7 @@ class Run {
 		} catch (ex) {
 			saved = null;
 		}
-		if (!saved || typeof saved !== 'object' || !saved.session || !saved.active) {
+		if (!saved || typeof saved !== 'object' || !saved.session || !saved.active || !Number.isInteger(saved.pull)) {
 			throw new StoryError('the saved state is unreadable');
 		}
 		const active = saved.active;
@@ -295,6 +306,13 @@ class Run {
 		this.open(saved.session);
 		await this.waitForScene(0);
 		this.onInit = null;
+		const prng = this.sugarCube.State.prng;
+		if (prng.pull > saved.pull) {
+			throw new StoryError('the scene shown again drew more random numbers than when it was saved');
+		}
+		while (prng.pull < saved.pull) {
+			this.sugarCube.State.random();
+		}
 		this.putInPlace(this.vars, active);
 		for (const [name, value] of Object.entries(this.request.results || {})) {
 			this.vars[name] = this.pageValue(value);
@@ -486,7 +504,7 @@ class Run {
 	async answer({legend, keep}) {
 		const shown = await this.sceneAnswer();
 		const vars = this.vars;
-		const state = JSON.stringify({session: this.sessionEntries(), active: vars});
+		const state = JSON.stringify({session: this.sessionEntries(), active: vars, pull: this.sugarCube.State.prng.pull});
 		if (state.length > LIMITS.stateBytes) {
 			return {status: 'too_large', engineVersion: ENGINE_VERSION, message: `the saved state is ${state.length} bytes`};
 		}

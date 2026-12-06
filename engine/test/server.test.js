@@ -6,6 +6,7 @@ const path = require('path');
 const {spawn} = require('child_process');
 const {createEngine} = require('../src/server');
 const {story, party} = require('./helpers');
+const {ENGINE_VERSION} = require('../src/version');
 
 const STORY = story({
 	Start: 'Hello $lead.name.\n[[Go on|Next]]',
@@ -81,8 +82,8 @@ test('malformed requests are refused before any story runs', async () => {
 			['start', {snapshot, party: {...party(), leadId: 'nobody'}}, /leadId/],
 			['start', {snapshot, party: party(), keep: {x: {nested: 1}}}, /plain values/],
 			['step', {snapshot, party: party(), choice: {label: 'Go on'}}, /frame\.state/],
-			['step', {snapshot, frame: {state: '{}', engineVersion: '1'}, party: party(), choice: {}}, /label or a handle/],
-			['move', {snapshot, frame: {state: '{}', engineVersion: '1'}, party: party()}, /move\.to/]
+			['step', {snapshot, frame: {state: '{}', engineVersion: ENGINE_VERSION}, party: party(), choice: {}}, /label or a handle/],
+			['move', {snapshot, frame: {state: '{}', engineVersion: ENGINE_VERSION}, party: party()}, /move\.to/]
 		];
 		for (const [call, body, message] of cases) {
 			const {code, answer} = await post(base, call, body);
@@ -90,7 +91,7 @@ test('malformed requests are refused before any story runs', async () => {
 			assert.match(answer.message, message);
 		}
 		const health = await (await fetch(`${base}/health`)).json();
-		assert.deepEqual(health, {ok: true, engineVersion: '1', mode: 'shared'});
+		assert.deepEqual(health, {ok: true, engineVersion: ENGINE_VERSION, mode: 'shared'});
 		assert.equal((await fetch(`${base}/other`, {method: 'POST'})).status, 404);
 	} finally {
 		await engine.close();

@@ -2,6 +2,7 @@
 
 const {buildPage} = require('../src/page');
 const {play} = require('../src/play');
+const {ENGINE_VERSION} = require('../src/version');
 
 let storyCount = 0;
 
@@ -57,7 +58,7 @@ class Player {
 		const choice = /^h\d+$/.test(label) ? {handle: label} : {label};
 		return this.remember(
 			await play('step', this.html, {
-				frame: {state: this.state, engineVersion: '1'},
+				frame: {state: this.state, engineVersion: ENGINE_VERSION},
 				party: this.party,
 				choice,
 				picks,
@@ -68,7 +69,7 @@ class Player {
 
 	async move(to) {
 		return this.remember(
-			await play('move', this.html, {frame: {state: this.state, engineVersion: '1'}, party: this.party, move: {to}})
+			await play('move', this.html, {frame: {state: this.state, engineVersion: ENGINE_VERSION}, party: this.party, move: {to}})
 		);
 	}
 }
