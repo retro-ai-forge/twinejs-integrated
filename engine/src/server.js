@@ -5,7 +5,8 @@
 //
 // Settings (environment):
 //   PORT            8080
-//   WORKER_MODE     shared (engine-live) or single-use (engine-test)
+//   WORKER_MODE     single-use (both engines, the default: a fresh worker per
+//                   call) or shared (no longer deployed, since 2026-12-06)
 //   WORKERS         workers at once (default: one per CPU)
 //   TIME_LIMIT_MS   2000 per call
 //   MEMORY_MB       256 per worker
@@ -224,7 +225,7 @@ function createEngine(options = {}) {
 
 if (require.main === module) {
 	const engine = createEngine({
-		mode: process.env.WORKER_MODE || 'shared',
+		mode: process.env.WORKER_MODE || 'single-use',
 		workers: process.env.WORKERS ? Number(process.env.WORKERS) : undefined,
 		timeLimitMs: Number(process.env.TIME_LIMIT_MS || 2000),
 		memoryMb: Number(process.env.MEMORY_MB || 256)

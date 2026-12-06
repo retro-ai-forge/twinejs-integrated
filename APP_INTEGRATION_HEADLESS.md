@@ -132,7 +132,7 @@ A headless browser was dropped for its memory use; a Python reimplementation of 
 - **Same output as the browser:** two scenes from Twine-style browser play and from the engine's HTML plus the story CSS were pixel-identical, with the same clickable elements.
 - **Every link form worked:** `[[links]]`, `<<area>>` hotspots, both `<<button>>` forms, `<<link>>`, a button that sets a variable, and radio buttons.
 - **Three shims needed** (the last two found 2026-11-21): a fixed viewport width, because jsdom has no layout and SugarCube waits forever for a window width; Web Storage, because jsdom has none without a page address and SugarCube stops with "All usable storage APIs are missing" (the engine gives it in-memory storage, like the editor's sealed frame); and an empty `window.scroll`, which jsdom doesn't implement.
-- **Memory creep:** over 300 clicks the engine's JavaScript memory stayed flat, but the process grew to about 250 MB, so shared workers are restarted every few hundred clicks.
+- **Memory creep:** over 300 clicks the engine's JavaScript memory stayed flat, but the process grew to about 250 MB. No longer a concern: every click gets a fresh worker (see "What story code could do in the engine").
 
 ### Building the page
 
@@ -185,9 +185,9 @@ jsdom's script settings can't prevent this: with scripts off SugarCube never sta
 3. **Node's permission model:** no child processes and no file access beyond its own files (in the test it blocked the shell command and the file read). It can't block the network, hence the platform rule.
 4. **jsdom settings:** `runScripts: "dangerously"`, because SugarCube itself is a script; `resources` off, so the page fetches nothing.
 5. **Limits:** a time limit per click (2 seconds stopped an endless loop in the test) and a memory limit.
-6. **Worker modes:** unreviewed stories (`engine-test`) get a fresh worker for every click, ended afterwards. Reviewed stories (`engine-live`) share workers, replaced every few hundred clicks. Workers are worker threads (`engine/src/pool.js`), each its own JavaScript world (a V8 isolate), so story code in one can't reach another's pages or players; the whole process, workers included, runs under Node's permission model, which holds in worker threads too (checked in Node 22.22: reading files outside the engine, writing files and starting programs are refused there, `engine/test/server.test.js`). A worker over the time limit is ended (`time_limit`); one that runs out of its memory (256 MB) dies (`story_error`).
+6. **A fresh worker for every click** (decided 2026-12-06, on both engines; nothing shared any more): every click gets a clean worker, ended afterwards, so a story can only damage its own click - never another player's, not even its own next one. Workers are worker threads (`engine/src/pool.js`), each its own JavaScript world (a V8 isolate), so story code in one can't reach another's pages or players; the whole process, workers included, runs under Node's permission model, which holds in worker threads too (checked in Node 22.22: reading files outside the engine, writing files and starting programs are refused there, `engine/test/server.test.js`). A worker over the time limit is ended (`time_limit`); one that runs out of its memory (256 MB) dies (`story_error`).
 
-**Accepted risk of shared workers** (decided 2026-11-19, now only for reviewed stories on `engine-live`): a harmful story that gets past the story check and review could, until its worker restarts, change other stories' scenes in the same worker (for example add a fake "reconnect your wallet" message), read their text and players' variables, push their players into `LastResort`, and report false results (Legend changes still stay within each story's points). Separate workers per author would close this at about 90 to 250 MB per active author; revisit if story submission opens to everyone.
+**Shared workers are gone** (2026-12-06). Until then `engine-live` let one worker play many clicks of reviewed stories, an accepted risk (2026-11-19): a harmful story that got past the story check and review could, until its worker restarted, change other stories' scenes in that worker (for example add a fake "reconnect your wallet" message), read their text and players' variables, push their players into `LastResort`, and report false results. A fresh worker per click closes that for about 0.35 s more CPU per click, a fraction of a cent per run (`ARCHITECTURE.md` "Engines"). What remains: the workers of one moment are threads of one process, which Node doesn't treat as a wall against harmful code; the wall between the two Cloud Run services keeps unreviewed stories (`engine-test`) away from the machines that serve players.
 
 ### The engine's API (draft, 2026-11-22)
 
@@ -292,7 +292,8 @@ engine/
 │                        the built-in SugarCube format.js into build/, with stand-ins for i18n and image names
 ├── src/
 │   ├── server.js        internal HTTP API: /start, /step, /move, /health; request checks; pages cached per snapshot id
-│   ├── pool.js          worker threads: single-use or shared, time limit (2 s), memory limit (256 MB)
+│   ├── pool.js          worker threads: a fresh one per call (single-use; the shared mode stays, unused),
+│   │                    time limit (2 s), memory limit (256 MB)
 │   ├── worker.js        one worker: plays calls
 │   ├── play.js          one call: restore, put variables back, picks, click, party in, count Legend and $keep_ changes
 │   ├── page.js          builds the story page with the editor's publish code; a story's own Story JavaScript is never used

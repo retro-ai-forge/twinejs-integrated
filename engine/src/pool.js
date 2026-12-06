@@ -1,12 +1,12 @@
 // Runs engine calls in worker threads, with a time and a memory limit
 // (ARCHITECTURE.md "Engines"):
 //
-//   single-use (engine-test, unreviewed stories): every call gets a fresh
+//   single-use (both engines, decided 2026-12-06): every call gets a fresh
 //     worker, ended afterwards, so a story can only damage its own call. A few
 //     workers are started in advance, so the call doesn't wait for one.
-//   shared (engine-live, reviewed stories): a fixed number of workers play many
-//     calls each and are replaced after `recycleAfter` calls (the process grows
-//     slowly, measured 2026-11-19).
+//   shared (no longer deployed): a fixed number of workers play many calls
+//     each and are replaced after `recycleAfter` calls (the process grows
+//     slowly, measured 2026-11-19). Kept and tested, unused.
 //
 // A call over the time limit ends its worker: the answer is time_limit. A
 // worker that dies (out of memory, a crash) answers story_error. Each worker is
