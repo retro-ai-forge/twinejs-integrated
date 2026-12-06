@@ -231,9 +231,141 @@ export function wudlandsStylesheet(authorStylesheet: string): string {
 	);
 }
 
+// The scene that holds a story's test party (docs/STORY-RULES.md "Test
+// characters"): data, never played as a scene.
+export const TEST_CHARACTERS_PASSAGE = 'TestCharacters';
+
+/**
+ * A story's test party as the server checked it (POST /api/auth/twine-test-party,
+ * util/test-party.ts): `characters` is $char as the story reads it, leader
+ * first, each with an `id`; `legendPairs` the Legend pairs, each one scale.
+ */
+export interface TestParty {
+	characters: Record<string, unknown>[];
+	legendPairs: [string, string][];
+}
+
+// JSON that can sit inside a <script> element: no "</script" can end it.
+function scriptJson(value: unknown): string {
+	return JSON.stringify(value)
+		.replace(/</g, '\\u003c')
+		.replace(/\u2028/g, '\\u2028')
+		.replace(/\u2029/g, '\\u2029');
+}
+
+/**
+ * The editor's Test, Run here and Play with a test party: puts it into $char
+ * and $lead the way the engine does (engine/src/play.js), so a story behaves
+ * as it will on the server.
+ *
+ * At every new scene (:passageinit) $char and $lead are fresh copies, $lead a
+ * copy of the leader ($char[0]); nothing a story writes into them lasts except
+ * Legend changes. Those - written to $char[n], to $lead or through a
+ * <<for _i, _c range $char>> loop's _c - are added up per character and carried
+ * to the next scene, plainly, each pair on one scale (a step toward cruelty
+ * first takes mercy down), kept within 0-100. The server applies its own rules
+ * on top (slower growth away from 0, the story's points), so its values can be
+ * lower than Test's.
+ *
+ * SugarCube fires :passageinit before it saves the new scene's history step
+ * (Engine.play), so the party put in here is what that step keeps: the step
+ * before (State.current) holds the party as that scene was shown, and the
+ * live values (State.variables) hold it with what the scene and the click
+ * changed. When Test goes back or forward in the history, SugarCube restores a
+ * step and shows it again: both are the same then, nothing is added, and the
+ * scene gets the party it was first shown with.
+ */
+export function testPartyScript(party: TestParty): string {
+	return `
+;(function () {
+	if (typeof State === 'undefined' || typeof $ === 'undefined') {
+		return;
+	}
+
+	var PARTY = ${scriptJson(party.characters)};
+	var OTHER = {};
+
+	${scriptJson(party.legendPairs)}.forEach(function (pair) {
+		OTHER[pair[0]] = pair[1];
+		OTHER[pair[1]] = pair[0];
+	});
+
+	function copy(value) {
+		return JSON.parse(JSON.stringify(value));
+	}
+
+	function number(value) {
+		return typeof value === 'number' && isFinite(value) ? value : 0;
+	}
+
+	// Adds the Legend changes 'now' shows against 'shown' (the same character
+	// as it was put in) to 'total', by character id.
+	function addChanges(total, shown, now) {
+		if (!shown || !now || typeof now !== 'object' || now.id !== shown.id) {
+			return;
+		}
+		Object.keys(OTHER).forEach(function (name) {
+			var change = number(now[name]) - number(shown[name]);
+
+			if (change) {
+				var changes = (total[shown.id] = total[shown.id] || {});
+
+				changes[name] = (changes[name] || 0) + change;
+			}
+		});
+	}
+
+	// One change on its pair's scale, kept within 0-100 on either side.
+	function apply(character, name, change) {
+		var other = OTHER[name];
+		var scale = number(character[name]) - number(character[other]) + change;
+
+		scale = Math.max(-100, Math.min(100, scale));
+		character[name] = scale > 0 ? scale : 0;
+		character[other] = scale < 0 ? -scale : 0;
+	}
+
+	$(document).on(':passageinit', function () {
+		var before = State.current ? State.current.variables : null;
+		var vars = State.variables;
+		var party;
+
+		if (before && Array.isArray(before.char)) {
+			var total = {};
+
+			party = copy(before.char);
+			if (Array.isArray(vars.char)) {
+				vars.char.forEach(function (now, i) {
+					addChanges(total, before.char[i], now);
+				});
+			}
+			addChanges(total, before.lead, vars.lead);
+			party.forEach(function (character) {
+				var changes = total[character.id] || {};
+
+				Object.keys(changes).forEach(function (name) {
+					apply(character, name, changes[name]);
+				});
+			});
+		} else {
+			party = copy(PARTY);
+		}
+		vars.char = party;
+		vars.lead = copy(party[0]);
+	});
+})();
+`;
+}
+
 // Append the Wudlands runtime shim (the <<area>> hotspot macro, UI-bar collapse,
 // etc.) after the author's Story JavaScript, so the published/previewed story
-// has it without the author adding anything. Called from publishStory.
-export function wudlandsScript(authorScript: string): string {
-	return authorScript + '\n' + WUDLANDS_RUNTIME;
+// has it without the author adding anything; with a test party, the lines that
+// put it into $char and $lead. Called from publishStory.
+export function wudlandsScript(authorScript: string, party?: TestParty): string {
+	return (
+		authorScript +
+		'\n' +
+		WUDLANDS_RUNTIME +
+		(party ? '\n' + testPartyScript(party) : '')
+	);
 }

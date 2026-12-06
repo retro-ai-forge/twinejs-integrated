@@ -76,7 +76,7 @@ describe('useStoryLaunch', () => {
 			await result.current.playStory('mock-story-id');
 			expect(openHtmlWithScratchFile.mock.calls).toEqual([
 				[
-					'mock-published-story-mock-story-id-undefined',
+					'mock-published-story-mock-story-id-{"withTestParty":true}',
 					'play-mock-story-id.html'
 				]
 			]);
@@ -115,7 +115,7 @@ describe('useStoryLaunch', () => {
 			await result.current.testStory('mock-story-id');
 			expect(openHtmlWithScratchFile.mock.calls).toEqual([
 				[
-					'mock-published-story-mock-story-id-{"formatOptions":"debug"}',
+					'mock-published-story-mock-story-id-{"formatOptions":"","withTestParty":true}',
 					'test-mock-story-id.html'
 				]
 			]);

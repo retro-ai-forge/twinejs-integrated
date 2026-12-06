@@ -2,7 +2,7 @@ import * as React from 'react';
 import {useParams} from 'react-router-dom';
 import {replaceDom} from '../../util/replace-dom';
 import {usePublishing} from '../../store/use-publishing';
-import {ErrorMessage} from '../../components/error';
+import {PublishErrorMessage} from '../../components/error';
 
 export const StoryPlayRoute: React.FC = () => {
 	const [publishError, setPublishError] = React.useState<Error>();
@@ -13,7 +13,7 @@ export const StoryPlayRoute: React.FC = () => {
 	React.useEffect(() => {
 		async function load() {
 			try {
-				replaceDom(await publishStory(storyId));
+				replaceDom(await publishStory(storyId, {withTestParty: true}));
 			} catch (error) {
 				setPublishError(error as Error);
 			}
@@ -26,7 +26,7 @@ export const StoryPlayRoute: React.FC = () => {
 	}, [inited, publishStory, storyId]);
 
 	if (publishError) {
-		return <ErrorMessage>{publishError.message}</ErrorMessage>;
+		return <PublishErrorMessage error={publishError} />;
 	}
 
 	return null;

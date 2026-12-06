@@ -31,7 +31,7 @@ export const defaults = (): PrefsState => ({
 	storyListSort: 'name',
 	storyListTagFilter: [],
 	storyTagColors: {},
-	testDebug: true,
+	testDebug: false,
 	canvasBackgroundColor: '',
 	canvasGridColor: '',
 	canvasArrowColor: '',

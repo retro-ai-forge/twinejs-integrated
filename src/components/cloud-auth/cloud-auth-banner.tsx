@@ -1,5 +1,10 @@
 import * as React from 'react';
 import {IconCloud, IconCloudOff} from '@tabler/icons';
+import {
+	isTutorialEditor,
+	listenForTutorialLogin,
+	requestTutorialLogin
+} from '../../util/tutorial-editor';
 import './cloud-auth-banner.css';
 
 export type AuthState = 'checking' | 'authenticated' | 'unauthenticated';
@@ -8,6 +13,23 @@ export const CloudAuthBanner: React.FC = () => {
 	const [authState, setAuthState] = React.useState<AuthState>('checking');
 	const [address, setAddress] = React.useState<string>('');
 	const [dismissed, setDismissed] = React.useState(false);
+	const tutorial = isTutorialEditor();
+
+	// In the tutorial page: when the page says the player logged in and this
+	// editor still thinks not, load again - the login bar, cloud sync and
+	// image addresses all read the login once, at the start.
+	const authRef = React.useRef(authState);
+
+	authRef.current = authState;
+	React.useEffect(
+		() =>
+			listenForTutorialLogin(() => {
+				if (authRef.current === 'unauthenticated') {
+					window.location.reload();
+				}
+			}),
+		[]
+	);
 
 	React.useEffect(() => {
 		let cancelled = false;
@@ -55,9 +77,19 @@ export const CloudAuthBanner: React.FC = () => {
 			<IconCloudOff size={16} />
 			<span>
 				Stories are only saved in this browser.{' '}
-				<a href={loginUrl} className="cloud-auth-link">
-					Login
-				</a>{' '}
+				{tutorial ? (
+					// The tutorial page logs in with its own header button.
+					<button
+						className="cloud-auth-link cloud-auth-link-button"
+						onClick={requestTutorialLogin}
+					>
+						Login
+					</button>
+				) : (
+					<a href={loginUrl} className="cloud-auth-link">
+						Login
+					</a>
+				)}{' '}
 				to enable cloud save.
 			</span>
 			<button

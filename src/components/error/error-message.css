@@ -28,3 +28,10 @@
 .error-message .message > :last-child {
 	margin-bottom: 0;
 }
+/* A test party's problems (publish-error-message.tsx): one per line, read from the left. */
+.error-message .problems {
+	display: inline-block;
+	max-width: 60em;
+	padding-left: 1.5em;
+	text-align: left;
+}

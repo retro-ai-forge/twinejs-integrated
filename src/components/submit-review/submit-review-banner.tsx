@@ -8,6 +8,11 @@ import {
 } from '../../store/persistence/cloud-sync/cloud-api';
 import {platformStoryFormat} from '../../store/story-formats/defaults';
 import {clearReviewProblems, reviewCopyOf} from '../../util/review-copies';
+import {
+	isTutorialEditor,
+	reportTutorialResult,
+	tutorialStep
+} from '../../util/tutorial-editor';
 import './submit-review-banner.css';
 
 export interface SubmitReviewBannerProps {
@@ -81,7 +86,148 @@ export const SubmitReviewBanner: React.FC<SubmitReviewBannerProps> = props => {
 		);
 	}
 
+	if (isTutorialEditor()) {
+		return <TutorialCheckBanner {...props} />;
+	}
+
 	return <SubmitBanner {...props} />;
+};
+
+type CheckState = 'idle' | 'checking' | 'passed' | 'warnings' | 'rejected' | 'error';
+
+/** What a step check answered, for the bar (the tutorial page shows the details). */
+function stepLine(tutorial: {passed?: boolean; credited?: boolean}): string {
+	return tutorial.passed
+		? tutorial.credited
+			? 'Step done'
+			: 'Still passes'
+		: 'Not yet - see the tutorial';
+}
+
+/**
+ * The bar in the tutorial page's editor (/twine/?tutorial=1): "Tutorial check"
+ * saves the story to the cloud and runs the submit check on it
+ * (POST /me/twine-stories/{id}/check), which stores nothing - no review entry,
+ * no wallet needed. A real submit happens only in the full editor.
+ */
+export const TutorialCheckBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
+	const [state, setState] = React.useState<CheckState>('idle');
+	const [result, setResult] = React.useState<SubmitResult>({});
+	// The answer of a step check (the tutorial page showed which step).
+	const [stepAnswer, setStepAnswer] = React.useState<string | null>(null);
+
+	async function handleCheck() {
+		setStepAnswer(null);
+		setResult({});
+		setState('checking');
+
+		try {
+			const saved = await cloudSaveStory(story);
+
+			if (!saved) {
+				setResult({errorMessage: 'Cloud save failed - log in first'});
+				setState('error');
+				return;
+			}
+
+			// The step the tutorial page shows: the server runs that step's check.
+			const step = tutorialStep();
+			const res = await fetch(
+				`/api/auth/me/twine-stories/${encodeURIComponent(story.id)}/check`,
+				{
+					method: 'POST',
+					credentials: 'include',
+					...(step
+						? {
+								headers: {'Content-Type': 'application/json'},
+								body: JSON.stringify(step)
+						  }
+						: {})
+				}
+			);
+			const data = await res.json().catch(() => ({}));
+
+			if (data.tutorial) {
+				reportTutorialResult(data.tutorial);
+				setStepAnswer(stepLine(data.tutorial));
+			}
+
+			if (res.status === 401) {
+				setResult({errorMessage: 'Log in first'});
+				setState('error');
+			} else if (data.ok === true) {
+				const warnings: string[] = data.warnings || [];
+
+				setResult({warnings});
+				setState(warnings.length > 0 ? 'warnings' : 'passed');
+			} else if (data.ok === false) {
+				setResult({errors: data.errors || [], warnings: data.warnings || []});
+				setState('rejected');
+			} else {
+				setResult({errorMessage: data.detail || 'Check failed'});
+				setState('error');
+			}
+		} catch {
+			setResult({errorMessage: 'Network error'});
+			setState('error');
+		}
+	}
+
+	const count = (items?: string[]) => (items ? items.length : 0);
+	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+	const details = (result.errors || [])
+		.concat((result.warnings || []).map(w => `⚠ ${w}`))
+		.join('\n');
+	const bannerClass =
+		state === 'passed'
+			? 'submit-review-banner submit-review-submitted'
+			: state === 'warnings'
+			? 'submit-review-banner submit-review-warn'
+			: state === 'rejected' || state === 'error'
+			? 'submit-review-banner submit-review-error'
+			: 'submit-review-banner';
+
+	return (
+		<div className={bannerClass}>
+			{state === 'passed' ? (
+				<IconCheck size={16} />
+			) : state === 'warnings' ? (
+				<IconAlertTriangle size={16} />
+			) : state === 'rejected' || state === 'error' ? (
+				<IconX size={16} />
+			) : (
+				<IconSend size={16} />
+			)}
+			<span>
+				{stepAnswer && (state === 'passed' || state === 'rejected')
+					? stepAnswer
+					: state === 'passed'
+					? 'Passes the story check'
+					: state === 'warnings'
+					? `Passes with ${plural(count(result.warnings), 'warning')}`
+					: state === 'rejected'
+					? `Not yet - ${plural(count(result.errors), 'problem')}`
+					: state === 'error'
+					? result.errorMessage || 'Check failed'
+					: story.name}
+			</span>
+			{(state === 'warnings' || state === 'rejected') && !stepAnswer && (
+				<button
+					className="submit-review-btn submit-review-btn-details"
+					onClick={() => alert(details)}
+				>
+					Details
+				</button>
+			)}
+			<button
+				className="submit-review-btn"
+				onClick={handleCheck}
+				disabled={state === 'checking'}
+			>
+				{state === 'checking' ? 'Checking…' : 'Quest check'}
+			</button>
+		</div>
+	);
 };
 
 type ReviewSaveState =

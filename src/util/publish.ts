@@ -3,7 +3,12 @@ import {Passage, Story} from '../store/stories';
 import {AppInfo} from './app-info';
 import {i18n} from './i18n';
 import {rewriteImgMacros} from './twine-images';
-import {wudlandsScript, wudlandsStylesheet} from './wudlands-runtime';
+import {
+	TEST_CHARACTERS_PASSAGE,
+	TestParty,
+	wudlandsScript,
+	wudlandsStylesheet
+} from './wudlands-runtime';
 
 export interface PublishOptions {
 	/**
@@ -23,6 +28,13 @@ export interface PublishOptions {
 	 * set and one wasn't set manually.
 	 */
 	startOptional?: boolean;
+
+	/**
+	 * The story's test party, checked by the server (util/test-party.ts): the
+	 * TestCharacters scene is left out - it is data, never a scene - and the
+	 * party is put into $char and $lead (wudlands-runtime.ts testPartyScript).
+	 */
+	party?: TestParty;
 }
 
 /**
@@ -70,9 +82,13 @@ export function publishPassage(passage: Passage, localId: number) {
 export function publishStory(
 	story: Story,
 	appInfo: AppInfo,
-	{formatOptions, startId, startOptional}: PublishOptions = {}
+	{formatOptions, startId, startOptional, party}: PublishOptions = {}
 ) {
 	startId = startId ?? story.startPassage;
+
+	const passages = party
+		? story.passages.filter(p => p.name !== TEST_CHARACTERS_PASSAGE)
+		: story.passages;
 
 	// Verify that the start passage exists.
 
@@ -83,7 +99,13 @@ export function publishStory(
 			);
 		}
 
-		if (!story.passages.find(p => p.id === startId)) {
+		if (!passages.find(p => p.id === startId)) {
+			if (story.passages.find(p => p.id === startId)) {
+				throw new Error(
+					`${TEST_CHARACTERS_PASSAGE} holds the test party, not a scene: start from another scene.`
+				);
+			}
+
 			throw new Error(
 				'The passage set as starting point for this story does not exist.'
 			);
@@ -95,7 +117,7 @@ export function publishStory(
 	let startLocalId;
 	let passageData = '';
 
-	story.passages.forEach((p, index) => {
+	passages.forEach((p, index) => {
 		passageData += publishPassage(p, index + 1);
 
 		if (p.id === startId) {
@@ -129,7 +151,7 @@ export function publishStory(
 		`</style>` +
 		`<script role="script" id="twine-user-script" ` +
 		`type="text/twine-javascript">` +
-		wudlandsScript(story.script) +
+		wudlandsScript(story.script, party) +
 		`</script>` +
 		tagData +
 		passageData +
@@ -144,7 +166,7 @@ export function publishStoryWithFormat(
 	story: Story,
 	formatSource: string,
 	appInfo: AppInfo,
-	{formatOptions, startId}: PublishOptions = {}
+	{formatOptions, startId, party}: PublishOptions = {}
 ) {
 	if (!formatSource) {
 		throw new Error('Story format source cannot be empty.');
@@ -157,7 +179,7 @@ export function publishStoryWithFormat(
 
 	output = output.replace(/{{STORY_NAME}}/g, () => escape(story.name));
 	output = output.replace(/{{STORY_DATA}}/g, () =>
-		publishStory(story, appInfo, {formatOptions, startId})
+		publishStory(story, appInfo, {formatOptions, startId, party})
 	);
 
 	return output;

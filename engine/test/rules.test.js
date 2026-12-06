@@ -23,7 +23,9 @@ function acceptedBlocks(doc) {
 			continue;
 		}
 		const before = doc.slice(0, match.index).trimEnd().split('\n').pop();
-		if (before === 'Not accepted:' || heading === '### Test characters') {
+		// Several scenes (`:: Name`) are pasted together by the app before they
+		// are played (its backend/story_paste.py, tests/test_story_paste.py).
+		if (before === 'Not accepted:' || heading === '### Test characters' || match[2].startsWith('::')) {
 			continue;
 		}
 		blocks.push({heading, block: match[2], storyInit: heading === '### StoryInit'});

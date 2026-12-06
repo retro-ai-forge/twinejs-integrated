@@ -6,9 +6,9 @@ import {
 } from '../../store/persistence/cloud-sync/cloud-api';
 import {platformStoryFormat} from '../../store/story-formats/defaults';
 import {unusedName} from '../../util/unused-name';
+import {TEST_CHARACTERS_PASSAGE} from '../../util/wudlands-runtime';
 
-/** The scene that holds the test party (docs/STORY-RULES.md "Test characters"). */
-export const TEST_CHARACTERS_PASSAGE = 'TestCharacters';
+export {TEST_CHARACTERS_PASSAGE};
 
 /**
  * The stored test party as the TestCharacters scene's text: a JSON list, one

@@ -3,7 +3,7 @@ import {useParams} from 'react-router-dom';
 import {replaceDom} from '../../util/replace-dom';
 import {usePublishing} from '../../store/use-publishing';
 import {usePrefsContext} from '../../store/prefs';
-import {ErrorMessage} from '../../components/error';
+import {PublishErrorMessage} from '../../components/error';
 
 export const StoryTestRoute: React.FC = () => {
 	const [publishError, setPublishError] = React.useState<Error>();
@@ -21,7 +21,8 @@ export const StoryTestRoute: React.FC = () => {
 				replaceDom(
 					await publishStory(storyId, {
 						formatOptions: prefs.testDebug ? 'debug' : '',
-						startId: passageId
+						startId: passageId,
+						withTestParty: true
 					})
 				);
 			} catch (error) {
@@ -36,7 +37,7 @@ export const StoryTestRoute: React.FC = () => {
 	}, [inited, passageId, publishStory, storyId]);
 
 	if (publishError) {
-		return <ErrorMessage>{publishError.message}</ErrorMessage>;
+		return <PublishErrorMessage error={publishError} />;
 	}
 
 	return null;

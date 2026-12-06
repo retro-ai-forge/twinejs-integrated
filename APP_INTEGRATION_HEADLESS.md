@@ -16,7 +16,7 @@ Updated 2026-11-23. The platform side lives in the main app repository: services
 | Story check tested against the real SugarCube | Permanent test since 2026-11-22 (`engine/test/rules.test.js`): every Accepted example of the story rules plays without an error |
 | Engine (Node.js + jsdom + SugarCube) | Built 2026-11-22 in `engine/`: `/start`, `/step`, `/move`, `/health`, both worker modes, the limits, the Docker image (`npm test`, 29 tests) |
 | Engine services `engine-test` and `engine-live` | Deployed 2026-11-22 in the private network without a way out (`scripts/deploy_engines.sh` in the main app, with its checks); not called by the backend yet |
-| `TestCharacters` loaded into the editor's Test | Planned |
+| `TestCharacters` loaded into the editor's Test, Run here and Play | Built 2026-12-10 (`src/util/test-party.ts`, `testPartyScript`; `engine/test/test-party.test.js`) |
 | Printed values shown as plain text (runtime change) | Planned |
 | Editor placeholders for skill checks, fights and side-story results | Planned |
 
@@ -80,6 +80,12 @@ The editor's buttons that run a story are **Test** (from the start scene), **Run
 - **The same for everyone:** authors and reviewers, the author's own story, an imported one, a review copy. Nobody has to judge whether a story is safe to run.
 - **Tested in Chromium (2026-11-21)** with a SugarCube story whose own JavaScript tried every way out: nothing reached an outside server and no dialog appeared; with the previous settings five requests arrived and all three dialogs showed. A frame can still load another page into itself; CSP has no rule for that.
 
+### Test party in the editor
+
+When a story has a `TestCharacters` scene, Test, Run here and Play (and the desktop app's play and test) first send it with `StoryInit` to `POST /api/auth/twine-test-party` (`src/util/test-party.ts`, `withTestParty` in `src/store/use-publishing.ts`). The server runs the submit's own party check (`backend/test_characters.py`), with no login and nothing stored, and answers either the problems (the editor shows them as a list, `PublishErrorMessage`, and doesn't start) or the party as a story reads `$char`: an `id` per character (`test1`...), `name`, every Legend value, equipment with every lower tier and its family id, and the Legend pairs. Validation lives only on the server, so the editor and the submit can't disagree; the cost is that Test needs a connection while a story has the scene.
+
+`publishStory` (`party` option) then leaves the `TestCharacters` scene out (starting from it is refused) and adds `testPartyScript` after the author's Story JavaScript. At every `:passageinit` it gives `$char` and `$lead` fresh copies, as `engine/src/play.js` does: the party of the moment shown before, plus the Legend changes made since in `$char` and `$lead` (summed per character id, each pair one scale, 0-100; no growth slowing, echoes or story points - those are the server's). SugarCube fires `:passageinit` before it adds the new moment to the history, so each moment keeps the party it was shown with and going back restores it with no state of its own. A story without the scene plays as before, without `$char`.
+
 ### Review copies
 
 A reviewer opens a submission from the review page (`/twine/#/review/{owner}/{storyId}`, loaded through `GET /api/auth/twine-reviews/{owner}/{storyId}/story`, reviewers only). The editor keeps it as a local review copy (`src/util/review-copies.ts`, `src/routes/review-load/`):
@@ -136,7 +142,7 @@ A headless browser was dropped for its memory use; a Python reimplementation of 
 
 ### Building the page
 
-From the pinned scenes, with the editor's own publish code (`src/util/publish.ts`, bundled for Node) and the same `format.js`, so the page is the one the author tested, plus the platform's runtime. Workers cache built pages per snapshot id. There are no `.twee` files on the server and no Twee parser.
+From the pinned scenes - for a live story already pasted: widgets, `<<include>>`, `PassageHeader` and `PassageFooter` written in where they are used, as the story check read them (the app's `backend/story_paste.py`), so the engine never needs a story's widgets - with the editor's own publish code (`src/util/publish.ts`, bundled for Node) and the same `format.js`, so the page is the one the author tested, plus the platform's runtime. Workers cache built pages per snapshot id. There are no `.twee` files on the server and no Twee parser.
 
 ### One click
 
@@ -167,7 +173,7 @@ The control layer's own rolls (side stories, skill checks, fights) are separate:
 - **`$char` and `$lead` are data,** set by the engine from what the control layer sends, fresh for every new scene. Stories read them and change only their Legend values; anything else written into them is lost at the next scene. They are never written into `StoryInit`, which would make player-typed names part of the story's code. Their values and how stories may use them are in the story rules ("Characters").
 - **Still to align:** `adventures._character_var` sends `id`, `firstName`, `lastName`, `gender`, `race`, `raceGroup`, `birthsign`, `vitalStatus`, the maximum attributes (`attr`) and `classes`. The story rules need `name`, `might` and the other attributes as current values with injuries (`attrNow`), `prof1`–`prof3`, `equipment` and the 20 Legend values with the fade worked out (`legend.decayed`).
 - **Equipment:** item ids with their tier, each listed with every lower tier and its family id too: a tier-3 candle is `candle_3`, `candle_2`, `candle_1` and `candle`, so `.includes("candle_2")` means "a candle of tier 2 or better" and `.includes("candle")` "any candle". The submit check accepts both kinds of id (`story_rules.EQUIPMENT_IDS`); a family id never ends in `_<digit>`, so the two never collide.
-- **Legend changes** (`$lead.mercy += 2`, `$char[1].mercy`, `_c.mercy` in a `range $char` loop) are reported by character and name; Python applies them by its rules, so the result can differ from plain addition in the editor's Test.
+- **Legend changes** (`$lead.mercy += 2`, `$char[1].mercy`, `_c.mercy` in a `range $char` loop) are reported by character and name; Python applies them by its rules, so the result can differ from the editor's Test, which only adds on each pair's scale.
 - **Counting each change once:** a restored scene runs its commands again, and their changes were already counted. So the engine re-shows the current scene with the character data it was first shown with (then the choices the player saw match too) and counts only what follows: the clicked element's commands, then the new scene's own.
 
 ### Cleaning the output
@@ -321,6 +327,6 @@ The main app's Dockerfile stays as it is. Deploying is done from the main app wi
 1. **Printed values as text:** the runtime change that makes `<<print>>` and a plain `$name` show values as plain text.
 2. ~~**Permanent test against SugarCube**~~ (2026-11-22, `engine/test/rules.test.js`): every Accepted example plays without an error. Still to add: playing the Not accepted examples, to show what each would do in SugarCube.
 3. **Quoted button forms (decided 2026-11-21: they stay):** `<<button "Go" "Cave">>` and `<<goto>>` inside buttons are how a button sends the player to a random scene, so they stay. Since 2026-11-22 the step graph (`backend/twine_graph.py`) and the submit check's structure rules add these exits from the story check's own reading of each scene (`story_rules.macro_exits`), random jumps included; the map from each label to its scenes follows when the control layer checks clicks by label (`ARCHITECTURE.md` "Every click").
-4. **`TestCharacters` in the editor's Test:** load the party into `$char` and `$lead`.
+4. ~~**`TestCharacters` in the editor's Test**~~ (2026-12-10, see "Test party in the editor").
 5. **Editor placeholders** for the control layer's commands and results (a skill check, a fight, a side story's outcome), for example **Pass** / **Fail** buttons, so both branches can be tested in the editor, and one button per test-party member for `<<pick_member>>` (`ARCHITECTURE.md` "Picking a party member").
 6. **Character values:** align `$char` with the story rules (see "Characters inside SugarCube").

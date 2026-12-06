@@ -81,4 +81,4 @@ function buildPage(story) {
 	});
 }
 
-module.exports = {buildPage, editorStory};
+module.exports = {buildPage, editorStory, sugarCubeSource};

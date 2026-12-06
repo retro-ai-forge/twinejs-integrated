@@ -3,6 +3,7 @@ import * as publish from '../publish';
 import {AppInfo} from '../app-info';
 import {Passage, Story} from '../../store/stories';
 import {fakeAppInfo, fakePassage, fakeStory} from '../../test-util';
+import {wudlandsScript, wudlandsStylesheet} from '../wudlands-runtime';
 
 function toDOM(htmlSource: string, dive = true): Element {
 	const container = document.createElement('div');
@@ -49,12 +50,14 @@ function checkStoryElAgainstData(el: Element, story: Story, appInfo: AppInfo) {
 	const styleEls = el.querySelectorAll('[type="text/twine-css"]');
 
 	expect(styleEls.length).toBe(1);
-	expect(styleEls[0].innerHTML).toBe(story.stylesheet);
+	// The story's own CSS between the Wudlands layers (wudlands-runtime.ts).
+	expect(styleEls[0].textContent).toBe(wudlandsStylesheet(story.stylesheet));
 
 	const scriptEls = el.querySelectorAll('[type="text/twine-javascript"]');
 
 	expect(scriptEls.length).toBe(1);
-	expect(scriptEls[0].innerHTML).toBe(story.script);
+	// The story's own script, then the Wudlands runtime.
+	expect(scriptEls[0].textContent).toBe(wudlandsScript(story.script));
 
 	const tagEls = el.querySelectorAll('tw-tag');
 
@@ -182,5 +185,63 @@ describe('publishStoryWithFormat()', () => {
 		result = publish.publishStoryWithFormat(story, '{{STORY_DATA}}', appInfo);
 		expect(typeof result).toBe('string');
 		checkStoryElAgainstData(toDOM(result), story, appInfo);
+	});
+});
+
+describe('publishStory() with a test party', () => {
+	const party = {
+		characters: [{id: 'test1', name: 'Grimjaw </script> Ironfoot', mercy: 0}],
+		legendPairs: [['mercy', 'cruelty']] as [string, string][]
+	};
+
+	beforeEach(() => {
+		story.passages.push(
+			fakePassage({name: 'TestCharacters', text: '[{"firstName": "Grimjaw"}]'})
+		);
+		story.startPassage = story.passages[0].id;
+	});
+
+	it('leaves the TestCharacters scene out: it is data, never a scene', () => {
+		const result = toDOM(publish.publishStory(story, appInfo, {party}));
+		const names = Array.from(result.querySelectorAll('tw-passagedata')).map(
+			el => el.getAttribute('name')
+		);
+
+		expect(names).toEqual([story.passages[0].name, story.passages[1].name]);
+		expect(result.getAttribute('startnode')).toBe('1');
+	});
+
+	it('puts the party into the story script, safe inside a <script> element', () => {
+		const output = publish.publishStory(story, appInfo, {party});
+		const script = toDOM(output).querySelector('#twine-user-script');
+
+		expect(script?.textContent).toContain('var PARTY = [{"id":"test1"');
+		expect(script?.textContent).toContain(':passageinit');
+		expect(output).not.toContain('Grimjaw </script>');
+		expect(script?.textContent).toContain('Grimjaw \\u003c/script> Ironfoot');
+	});
+
+	it('keeps the scene and adds no party lines without a party', () => {
+		const result = toDOM(publish.publishStory(story, appInfo));
+
+		expect(result.querySelector('tw-passagedata[name="TestCharacters"]')).not.toBeNull();
+		expect(result.querySelector('#twine-user-script')?.textContent).not.toContain(
+			'var PARTY'
+		);
+	});
+
+	it('refuses to start from the TestCharacters scene', () => {
+		expect(() =>
+			publish.publishStory(story, appInfo, {party, startId: story.passages[2].id})
+		).toThrow('TestCharacters holds the test party, not a scene');
+	});
+
+	it('passes the party through when binding a format', () => {
+		const result = publish.publishStoryWithFormat(story, '{{STORY_DATA}}', appInfo, {
+			party
+		});
+
+		expect(result).toContain('var PARTY = ');
+		expect(result).not.toContain('name="TestCharacters"');
 	});
 });

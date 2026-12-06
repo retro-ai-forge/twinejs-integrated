@@ -14,6 +14,7 @@ import {
 import {storyWithId, useStoriesContext} from './stories';
 import {getAppInfo} from '../util/app-info';
 import {reviewCopyOf} from '../util/review-copies';
+import {checkTestParty} from '../util/test-party';
 
 /**
  * A review copy whose submission fails today's story check doesn't run: its
@@ -33,12 +34,22 @@ export function refuseUncheckedReviewCopy(storyId: string): void {
 	}
 }
 
+export interface StoryPublishOptions
+	extends Omit<PublishOptions, 'party'> {
+	/**
+	 * Play with the story's test party (Test, Run here, Play): the server checks
+	 * the TestCharacters scene first and publishing fails with its problems
+	 * (util/test-party.ts).
+	 */
+	withTestParty?: boolean;
+}
+
 export interface UsePublishingProps {
 	proofStory: (storyId: string) => Promise<string>;
 	publishArchive: (storyIds?: string[]) => Promise<string>;
 	publishStory: (
 		storyId: string,
-		publishOptions?: PublishOptions
+		publishOptions?: StoryPublishOptions
 	) => Promise<string>;
 	publishStoryData: (storyId: string) => string;
 }
@@ -92,10 +103,11 @@ export function usePublishing(): UsePublishingProps {
 			]
 		),
 		publishStory: React.useCallback(
-			async (storyId, publishOptions) => {
+			async (storyId, {withTestParty, ...publishOptions} = {}) => {
 				refuseUncheckedReviewCopy(storyId);
 
 				const story = storyWithId(stories, storyId);
+				const party = withTestParty ? await checkTestParty(story) : undefined;
 				const format = formatWithNameAndVersion(
 					formats,
 					story.storyFormat,
@@ -113,7 +125,7 @@ export function usePublishing(): UsePublishingProps {
 					story,
 					formatProperties.source,
 					getAppInfo(),
-					publishOptions
+					{...publishOptions, party}
 				);
 			},
 			[formats, stories, storyFormatsDispatch]

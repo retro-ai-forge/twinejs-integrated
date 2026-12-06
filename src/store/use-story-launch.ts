@@ -29,7 +29,7 @@ export function useStoryLaunch(): UseStoryLaunchProps {
 		return {
 			playStory: async storyId => {
 				twineElectron.openHtmlWithScratchFile(
-					await publishStory(storyId),
+					await publishStory(storyId, {withTestParty: true}),
 					`play-${storyId}.html`
 				);
 			},
@@ -43,7 +43,8 @@ export function useStoryLaunch(): UseStoryLaunchProps {
 				twineElectron.openHtmlWithScratchFile(
 					await publishStory(storyId, {
 						formatOptions: prefs.testDebug ? 'debug' : '',
-						startId: startPassageId
+						startId: startPassageId,
+						withTestParty: true
 					}),
 					`test-${storyId}.html`
 				);
