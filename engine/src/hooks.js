@@ -6,7 +6,9 @@
 // few hundred bytes; visited() keeps counting through SugarCube's list of
 // expired scenes) and hand two scene events to the engine (window.__wud, set
 // before SugarCube starts, see play.js):
-//   :passageinit - a scene is about to be drawn: the engine puts the party in
+//   :passageinit - a scene is about to be drawn: Run away is offered again
+//                  ($meta_allowRunAway true: a scene switches it off only for
+//                  itself, docs/STORY-RULES.md), and the engine puts the party in
 //                  ($char, $lead, $picked) and counts what the click changed
 //   :passageend  - the scene is drawn: the engine reads the result
 //
@@ -35,6 +37,7 @@ exports.ENGINE_HOOKS = `
 	}
 
 	$(document).on(':passageinit', function (ev) {
+		State.variables.meta_allowRunAway = true;
 		if (window.__wud) {
 			window.__wud.passageInit(nameOf(ev));
 		}

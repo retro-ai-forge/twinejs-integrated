@@ -24,6 +24,19 @@ test('start shows the start scene with the party, and its choices', async () => 
 	assert.deepEqual(answer.requests, []);
 });
 
+test('a scene switches Run away off only for itself', async () => {
+	const player = new Player(
+		story({
+			StoryInit: '<<set $meta_allowRunAway to true>>',
+			Start: 'Ambush!<<set $meta_allowRunAway to false>>\n[[Fight|Camp]]',
+			Camp: 'Safe.\n[[Back|Start]]'
+		})
+	);
+	assert.equal((await player.start()).allowRunAway, false);
+	assert.equal((await player.click('Fight')).allowRunAway, true);
+	assert.equal((await player.click('Back')).allowRunAway, false);
+});
+
 test('the cleaned scene keeps text and classes, nothing behind them', async () => {
 	const player = new Player(
 		story({

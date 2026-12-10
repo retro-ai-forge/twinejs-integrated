@@ -264,7 +264,7 @@ Internal HTTP with JSON, called only by `serverless-wudlands` (Google ID token, 
 - **`inputs`:** every radio group, checkbox, drop-down and cycle with what is picked now, so the play screen can show it and send picks back.
 - **`state`:** the new saved state, for the frame. At most 64 KB.
 - **`ending`:** the current `$isEnding` when it is text (`"success:dragon_slain"`, `"failure"`, `"lastresort"`; see the app's `docs/STORY-RULES.md` "Endings"), else `null`. The engine passes it on unchecked: the control layer ends the run only on a dead end of the step graph whose value the story check accepted.
-- **`allowRunAway`:** the current `$meta_allowRunAway`, for Leave and Retreat.
+- **`allowRunAway`:** the current `$meta_allowRunAway`, for Leave and Retreat. The engine sets it back to true as each scene starts (`hooks.js`), so a scene's `false` holds only for that scene; the submit check refuses two such scenes in a row.
 - **`legend`:** per character id, the Legend changes written by the clicked element's commands and by the new scene's own text (never the re-shown scene's). Python applies them by the Legend rules and the story's points.
 - **`keep`:** the `$keep_` values this call changed. The control layer writes them to every member's story memory once the step is saved.
 - **`requests`:** what the story asked the control layer for, empty for now. Planned: a skill check (`{"kind": "check", "skill": "climb", "difficulty": "hard", "pass": "Cliff top", "fail": "Cliff bottom"}`, which comes with `status: "check"` and no new scene), `<<pick_member>>`, fights, consequence tags, `<<forage>>`.
