@@ -44,7 +44,7 @@ Read from the bundled `public/story-formats/sugarcube-2.37.3/format.js` and veri
 
 ## The story check
 
-The main protection, in the main app: `_check_twine_syntax` in `backend/auth_routes.py` with `backend/story_rules.py`, the rules in `docs/STORY-RULES.md`. It runs on submit, on a reviewer's Save review, on Approve, and when a review copy is opened (see "Review copies").
+The main protection, in the main app: `_check_twine_syntax` in `backend/submission.py` with `backend/story_rules.py`, the rules in `docs/STORY-RULES.md`. It runs on submit, on a reviewer's Save review, on Approve, and when a review copy is opened (see "Review copies").
 
 - **Only the reviewed list:** a story may only use the forms in the story rules, written as shown there. Everything else is refused: unlisted SugarCube commands, any JavaScript (Story JavaScript, `<<script>>`, `<<run>>`, `<script>`, `on…` attributes), the engine's internals (`State`, `Engine`, `Config`, `setup`, `window`, `document`), typed input, destinations built from variables, and anything that loads from outside the story.
 - **No nesting inside tags:** a command's `<< >>` and an HTML tag's `< >` never contain another command or HTML tag. The one exception is a `[[link]]` inside `<<button>>`, `<<link>>` and `<<area>>`. `[[ ]]` links draw the lines between scenes in the editor, so authors should use them for every way out of a scene. Commands go between an opening and a closing tag instead:
