@@ -197,7 +197,7 @@ export const WUDLANDS_STYLESHEET = `
 // can change any of it from its own StoryStylesheet: the text inset
 // (:root { --scene-gutter: 0px; }) and how plain pictures are laid out (its own
 // classes, like .row img). #ui-... and .wud-... are the platform's: the story
-// check refuses them in a story (backend/story_rules.py PLATFORM_CSS).
+// check refuses them in a story (the app's backend/story_rules/story.py PLATFORM_CSS).
 export const WUDLANDS_DEFAULT_STYLESHEET = `
 /* --- Wudlands defaults (override these in your own StoryStylesheet) --- */
 /* The text is inset 20px from the edges; change it, 0 to 48px, with

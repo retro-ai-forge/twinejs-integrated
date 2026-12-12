@@ -2,8 +2,8 @@ import {baseUrl} from '../../util/base-url';
 
 /**
  * The story format the platform runs, in the editor and on the server (the
- * backend accepts only this one: backend/story_rules.py FORMAT_NAME and
- * FORMAT_VERSION). Review copies always use it.
+ * backend accepts only this one: backend/story_rules/vocabulary.py
+ * FORMAT_NAME and FORMAT_VERSION). Review copies always use it.
  */
 export const platformStoryFormat = {name: 'SugarCube', version: '2.37.3'};
 

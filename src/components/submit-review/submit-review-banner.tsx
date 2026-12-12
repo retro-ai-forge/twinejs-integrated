@@ -353,7 +353,7 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 	const [imageCount, setImageCount] = React.useState(0);
 	const rampRef = React.useRef<number>();
 
-	// The server accepts only the platform's SugarCube (backend/story_rules.py).
+	// The server accepts only the platform's SugarCube (the app's backend/story_rules/).
 	const formatLabel = `${platformStoryFormat.name} ${platformStoryFormat.version}`;
 	const isSugarCube =
 		story.storyFormat === platformStoryFormat.name &&

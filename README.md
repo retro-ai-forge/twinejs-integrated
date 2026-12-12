@@ -1,3 +1,6 @@
+> **The Wudlands fork.** Twine 2.12.1 adapted as the story editor of [The Wudlands](https://thewudlands.eu/): SugarCube 2.37.3 as the only story format, a sealed frame for every story run, cloud sync, the Image Manager, review copies and the quests' Quest check, plus the story engine in `engine/`.
+> How it fits into the app: [APP_INTEGRATION_HEADLESS.md](APP_INTEGRATION_HEADLESS.md). Work on the `develop` branch; Twine's own files below are kept as they were.
+
 ## twinejs
 
 by Chris Klimas, Lorenzo Ancora, Leon Arnott, Daithi O Crualaoich, Ingrid Cheung,

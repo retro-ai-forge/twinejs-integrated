@@ -2,7 +2,7 @@
 
 How the integrated Twine editor and SugarCube 2.37.3 behave inside, what of that is dangerous or awkward for a server-authoritative game, and how we cope with it: the story check, the editor's protections, and the engine that runs SugarCube in Node.js with jsdom.
 
-Updated 2026-11-23. The platform side lives in the main app repository: services and their rights, the story's way from submit to live, and how `serverless-wudlands` controls every adventure (the story stack with side stories and fights, checks, Legend, endings) are in `ARCHITECTURE.md`. What a story may contain is in `docs/STORY-RULES.md` ("the story rules").
+Updated 2026-12-12. The platform side lives in the main app repository: services and their rights, the story's way from submit to live, and how `serverless-wudlands` controls every adventure (the story stack with side stories and fights, checks, Legend, endings) are in `ARCHITECTURE.md`. What a story may contain is in `docs/STORY-RULES.md` ("the story rules").
 
 ## Status
 
@@ -12,9 +12,9 @@ Updated 2026-11-23. The platform side lives in the main app repository: services
 | Built-in story formats only (Paperthin, SugarCube 2.37.3) | Built 2026-11-20 |
 | Sealed frame for every story run in the editor | Built 2026-11-20; no dialogs and no network since 2026-11-21 |
 | Review copies (a submission opened in a reviewer's editor) | Built; re-checked when opened, since 2026-11-21 |
-| Story check (`backend/story_rules.py`, `_check_twine_syntax`) | Built 2026-11-20; story name, `stylesheet` tag, tags and story fields since 2026-11-21 |
+| Story check (`backend/story_rules/`, `_check_twine_syntax`) | Built 2026-11-20; story name, `stylesheet` tag, tags and story fields since 2026-11-21 |
 | Story check tested against the real SugarCube | Permanent test since 2026-11-22 (`engine/test/rules.test.js`): every Accepted example of the story rules plays without an error |
-| Engine (Node.js + jsdom + SugarCube) | Built 2026-11-22 in `engine/`: `/start`, `/step`, `/move`, `/health`, both worker modes, the limits, the Docker image (`npm test`, 29 tests) |
+| Engine (Node.js + jsdom + SugarCube) | Built 2026-11-22 in `engine/`: `/start`, `/step`, `/move`, `/health`, both worker modes, the limits, the Docker image (`npm test`) |
 | Engine services `engine-test` and `engine-live` | Deployed 2026-11-22 in the private network without a way out (`scripts/deploy_engines.sh` in the main app, with its checks); not called by the backend yet |
 | `TestCharacters` loaded into the editor's Test, Run here and Play | Built 2026-12-10 (`src/util/test-party.ts`, `testPartyScript`; `engine/test/test-party.test.js`) |
 | Printed values shown as plain text (runtime change) | Planned |
@@ -44,9 +44,9 @@ Read from the bundled `public/story-formats/sugarcube-2.37.3/format.js` and veri
 
 ## The story check
 
-The main protection, in the main app: `_check_twine_syntax` in `backend/submission.py` with `backend/story_rules.py`, the rules in `docs/STORY-RULES.md`. It runs on submit, on a reviewer's Save review, on Approve, and when a review copy is opened (see "Review copies").
+The main protection, in the main app: `_check_twine_syntax` in `backend/submission.py` with the `backend/story_rules/` package, the rules in `docs/STORY-RULES.md`. It runs on submit, on a reviewer's Save review, on Approve, and when a review copy is opened (see "Review copies").
 
-- **Only the reviewed list:** a story may only use the forms in the story rules, written as shown there. Everything else is refused: unlisted SugarCube commands, any JavaScript (Story JavaScript, `<<script>>`, `<<run>>`, `<script>`, `on…` attributes), the engine's internals (`State`, `Engine`, `Config`, `setup`, `window`, `document`), typed input, destinations built from variables, and anything that loads from outside the story.
+- **Only the reviewed list:** a story may only use the forms in the story rules, written as shown there. Since 2026-11-24 every finding has a weight (`docs/DEVELOPERS.md` "The story check" in the main app): code in the wrong place (`<<script>>`, `<<run>>`, `<script>`, `on…` attributes), the engine's internals (`State`, `Engine`, `Config`, `setup`, `window`, `document`) and anything that loads from or leads outside the story refuse the submit; other code - the Story JavaScript, unlisted commands, anything the reading can't follow - and what the engine can't play yet let the story be handed in, but it waits: Approve refuses it until a reviewer changes it.
 - **No nesting inside tags:** a command's `<< >>` and an HTML tag's `< >` never contain another command or HTML tag. The one exception is a `[[link]]` inside `<<button>>`, `<<link>>` and `<<area>>`. `[[ ]]` links draw the lines between scenes in the editor, so authors should use them for every way out of a scene. Commands go between an opening and a closing tag instead:
   ```
   <<button [[Take the sword|Cave]]>><<set $hasSword to true>><</button>>
@@ -54,7 +54,7 @@ The main protection, in the main app: `_check_twine_syntax` in `backend/submissi
   <<for _i, _c range $char>><<if _c.equipment.includes("rope")>><<set _hasRope to true>><</if>><</for>>
   ```
 - **Checked without running:** the checker reads every scene and every branch. Code can be put together from pieces of text across several scenes, or hidden in a branch only some players or dates reach, so playing a story during review can't find it. The checker accepts only what it can read as one of the listed forms.
-- **Unique choice texts:** the player's click or pick comes back as its text, so every text a player can pick appears once in a scene: link and button texts, the `<label>` text each radio button and checkbox sits in, and the options of drop-downs and cycles, also across lists and in different branches of an `<<if>>` or `<<switch>>` (a text always names one choice). Choices don't go inside `<<for>>`.
+- **Unique choice texts:** the player's click or pick comes back as its text, so every text a player can pick appears once in a scene: link and button texts, the `<label>` text each radio button and checkbox sits in, and the options of drop-downs and cycles, also across lists. Since 2026-12-06 the same text may stand in different branches of one `<<if>>` or `<<switch>>`: random numbers are seeded per run, so the scene shown again for the click takes the branch the player saw (see "Random numbers in a story"). Choices don't go inside `<<for>>`.
 - **The whole story, not only scenes:** the story's name, its tags, its story data (each field of the kind the editor sends, checked first) and the special scenes and tags from the table above.
 - **Tested against SugarCube itself (2026-11-21):** 126 crafted stories, each put through the story check and then played in the bundled SugarCube under jsdom, with every link, button, hotspot and choice clicked. That found two gaps, the `stylesheet` tag and the story name, both closed the same day. Afterwards all 64 stories whose code really runs in SugarCube were refused, and none of the accepted ones ran code. This should become a permanent test, so every rule change is checked against the real SugarCube.
 - **Printed values stay text (planned):** the runtime will show every printed variable (`<<print>>` and a plain `$name`) as plain text, so a name or a stored text can never become a command. Stock SugarCube doesn't do this. Character names are already restricted to plain Latin letters (`backend/character_names.py`).
