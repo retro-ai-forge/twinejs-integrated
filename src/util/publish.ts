@@ -35,6 +35,13 @@ export interface PublishOptions {
 	 * party is put into $char and $lead (wudlands-runtime.ts testPartyScript).
 	 */
 	party?: TestParty;
+
+	/**
+	 * Only the story's own stylesheet and script, without the Wudlands layers
+	 * (wudlands-runtime.ts): for archives, which are imported again, never
+	 * played.
+	 */
+	bare?: boolean;
 }
 
 /**
@@ -55,7 +62,9 @@ export function publishArchive(stories: Story[], appInfo: AppInfo) {
 		// Force publishing even if there is no start point set.
 
 		return (
-			output + publishStory(story, appInfo, {startOptional: true}) + '\n\n'
+			output +
+			publishStory(story, appInfo, {startOptional: true, bare: true}) +
+			'\n\n'
 		);
 	}, '');
 }
@@ -82,7 +91,7 @@ export function publishPassage(passage: Passage, localId: number) {
 export function publishStory(
 	story: Story,
 	appInfo: AppInfo,
-	{formatOptions, startId, startOptional, party}: PublishOptions = {}
+	{formatOptions, startId, startOptional, party, bare}: PublishOptions = {}
 ) {
 	startId = startId ?? story.startPassage;
 
@@ -147,11 +156,11 @@ export function publishStory(
 		`zoom="${escape(story.zoom.toString())}" hidden>` +
 		`<style role="stylesheet" id="twine-user-stylesheet" ` +
 		`type="text/twine-css">` +
-		wudlandsStylesheet(story.stylesheet) +
+		(bare ? story.stylesheet : wudlandsStylesheet(story.stylesheet)) +
 		`</style>` +
 		`<script role="script" id="twine-user-script" ` +
 		`type="text/twine-javascript">` +
-		wudlandsScript(story.script, party) +
+		(bare ? story.script : wudlandsScript(story.script, party)) +
 		`</script>` +
 		tagData +
 		passageData +

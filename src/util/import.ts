@@ -8,6 +8,7 @@
 import {v4 as uuid} from '@lukeed/uuid';
 import defaults from 'lodash/defaults';
 import {passageDefaults, storyDefaults, Passage, Story} from '../store/stories';
+import {unwrapWudlandsScript, unwrapWudlandsStylesheet} from './wudlands-runtime';
 
 /**
  * An imported story, which may contain incomplete or malformed data.
@@ -76,12 +77,18 @@ function domToObject(storyEl: Element): ImportedStory {
 		name: storyEl.getAttribute('name') ?? undefined,
 		storyFormat: storyEl.getAttribute('format') ?? undefined,
 		storyFormatVersion: storyEl.getAttribute('format-version') ?? undefined,
-		script: query(storyEl, selectors.script)
-			.map(el => el.textContent)
-			.join('\n'),
-		stylesheet: query(storyEl, selectors.stylesheet)
-			.map(el => el.textContent)
-			.join('\n'),
+		// A published file carries the Wudlands layers around the author's own
+		// script and CSS (publish.ts): the story keeps only what its author wrote.
+		script: unwrapWudlandsScript(
+			query(storyEl, selectors.script)
+				.map(el => el.textContent)
+				.join('\n')
+		),
+		stylesheet: unwrapWudlandsStylesheet(
+			query(storyEl, selectors.stylesheet)
+				.map(el => el.textContent)
+				.join('\n')
+		),
 		tags: storyEl.getAttribute('tags')
 			? storyEl.getAttribute('tags')!.split(/\s+/)
 			: [],

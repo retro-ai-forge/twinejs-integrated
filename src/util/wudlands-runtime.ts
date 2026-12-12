@@ -149,7 +149,12 @@ export const WUDLANDS_STYLESHEET = `
 	border-radius: 4px;
 	color: #eee;
 	text-shadow: 0 0 3px #000;
+	/* Faint, so text below it still reads; full when pointed at. */
+	opacity: 0.35;
 }
+
+#ui-bar.stowed #ui-bar-toggle:hover,
+#ui-bar.stowed #ui-bar-toggle:focus-visible { opacity: 1; }
 
 /* Content always uses the full viewport; the (fixed, opaque) bar overlays it
    when open, so there is no open/closed layout difference. */
@@ -229,6 +234,22 @@ export function wudlandsStylesheet(authorStylesheet: string): string {
 		'\n' +
 		WUDLANDS_STYLESHEET
 	);
+}
+
+// The author's StoryStylesheet again, from a published file (import.ts): the
+// story check refuses the platform's rules in a story. The platform layer is
+// cut where its first line starts, a line that is the same in every version of
+// it, so files from before its last change (2026-11-22) lose it too. The
+// defaults layer comes off in its current form only: the older one is a single
+// .passage img rule the check accepts.
+export function unwrapWudlandsStylesheet(stylesheet: string): string {
+	const platformStart =
+		'\n' + WUDLANDS_STYLESHEET.slice(0, WUDLANDS_STYLESHEET.indexOf('\n', 1));
+	const at = stylesheet.lastIndexOf(platformStart);
+	const css = at === -1 ? stylesheet : stylesheet.slice(0, at);
+	const defaults = WUDLANDS_DEFAULT_STYLESHEET + '\n';
+
+	return css.startsWith(defaults) ? css.slice(defaults.length) : css;
 }
 
 // The scene that holds a story's test party (docs/STORY-RULES.md "Test
@@ -368,4 +389,13 @@ export function wudlandsScript(authorScript: string, party?: TestParty): string 
 		WUDLANDS_RUNTIME +
 		(party ? '\n' + testPartyScript(party) : '')
 	);
+}
+
+// The author's Story JavaScript again, from a published file (import.ts): the
+// runtime and anything after it (a test party's lines) taken off. The runtime
+// has never changed, so this finds it in every such file.
+export function unwrapWudlandsScript(script: string): string {
+	const at = script.lastIndexOf('\n' + WUDLANDS_RUNTIME);
+
+	return at === -1 ? script : script.slice(0, at);
 }

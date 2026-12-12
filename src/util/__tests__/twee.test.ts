@@ -1,4 +1,4 @@
-import {Passage, Story} from '../../store/stories';
+import {Passage, passageDefaults, Story} from '../../store/stories';
 import {fakePassage, fakeStory} from '../../test-util';
 import {
 	passageFromTwee,
@@ -8,13 +8,17 @@ import {
 } from '../twee';
 
 function passageObject(props: Partial<Passage>) {
+	// A scene without size metadata gets the editor's default size (Tall in the
+	// Wudlands, store/stories/defaults.ts).
+	const {height, width} = passageDefaults();
+
 	return expect.objectContaining({
-		height: 100,
+		height,
 		highlighted: false,
 		id: expect.any(String),
 		left: 0,
 		selected: false,
-		width: 100,
+		width,
 		top: 0,
 		...props
 	});

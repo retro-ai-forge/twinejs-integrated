@@ -11,12 +11,18 @@ import {
 	useStoryFormatsContext
 } from '../story-formats';
 import * as useStoriesRepairModule from '../use-stories-repair';
+import {loadOwnerWallet} from '../../util/twine-images';
 
 jest.mock('../prefs/prefs-context');
 jest.mock('../stories/stories-context');
 jest.mock('../story-formats/story-formats-context');
 jest.mock('../persistence/use-persistence');
 jest.mock('../../components/loading-curtain/loading-curtain');
+// The signed-in wallet comes from the app's /api/auth/me (Jest has no fetch).
+jest.mock('../../util/twine-images', () => ({
+	...jest.requireActual('../../util/twine-images'),
+	loadOwnerWallet: jest.fn(() => Promise.resolve(''))
+}));
 
 describe('<StateLoader>', () => {
 	let defaultFormat: StoryFormat;
@@ -29,6 +35,7 @@ describe('<StateLoader>', () => {
 		prefsDispatchMock = jest.fn();
 		formatsDispatchMock = jest.fn();
 		storiesDispatchMock = jest.fn();
+		(loadOwnerWallet as jest.Mock).mockClear();
 
 		(usePrefsContext as jest.Mock).mockReturnValue({
 			dispatch: prefsDispatchMock,
@@ -51,6 +58,14 @@ describe('<StateLoader>', () => {
 			stories: {load: async () => ({mockStoriesState: true})},
 			storyFormats: {load: async () => ({mockStoryFormatsState: true})}
 		});
+	});
+
+	it('loads the signed-in wallet before the stories: their picture addresses need it', async () => {
+		render(<StateLoader />);
+		await waitFor(() => expect(storiesDispatchMock).toHaveBeenCalled());
+		expect(
+			(loadOwnerWallet as jest.Mock).mock.invocationCallOrder[0]
+		).toBeLessThan(storiesDispatchMock.mock.invocationCallOrder[0]);
 	});
 
 	it('dispatches init and repair actions once mounted', async () => {

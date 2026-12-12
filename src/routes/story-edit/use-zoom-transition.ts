@@ -88,6 +88,38 @@ export function useZoomTransition(
 	const [current, setCurrent] = React.useState(target);
 	const transition = React.useRef<ZoomTransition>();
 
+	// The point to keep in the middle of the view, from a transition's start
+	// until the map is drawn at its last zoom (the transition itself is gone by
+	// then).
+	const anchor = React.useRef<ZoomTransition>();
+
+	// Keep that point centered at every zoom the map is drawn at. This must run
+	// after the map has its new size: set before, while the map is still drawn
+	// at the zoom before, the browser cuts a scroll position that doesn't fit
+	// yet, and zooming in drifts away from the story. Each axis on its own, never
+	// below 0.
+
+	React.useLayoutEffect(() => {
+		const a = anchor.current;
+
+		if (!a) {
+			return;
+		}
+
+		a.scrollTarget.scrollLeft = Math.max(
+			0,
+			a.scrollNormalizedCenter.left * current - a.scrollCenter.width
+		);
+		a.scrollTarget.scrollTop = Math.max(
+			0,
+			a.scrollNormalizedCenter.top * current - a.scrollCenter.height
+		);
+
+		if (!transition.current) {
+			anchor.current = undefined;
+		}
+	}, [current]);
+
 	// This queues a single transition step using requestAnimationFrame. It's
 	// crucial that this callback have no dependencies; otherwise things could get
 	// confused in the middle of a transition.
@@ -113,18 +145,8 @@ export function useZoomTransition(
 				);
 
 				if (value) {
-					// Sync scroll position and request a new animation step.
-
-					const newLeft =
-						t.scrollNormalizedCenter.left * value - t.scrollCenter.width;
-					const newTop =
-						t.scrollNormalizedCenter.top * value - t.scrollCenter.height;
-
-					if (newLeft >= 0 && newTop >= 0) {
-						t.scrollTarget.scrollLeft = newLeft;
-						t.scrollTarget.scrollTop = newTop;
-					}
-
+					// The scroll position follows in the layout effect below, once
+					// the map is drawn at this zoom.
 					step();
 				} else {
 					// We've reached the end.
@@ -162,6 +184,7 @@ export function useZoomTransition(
 					change: target - current
 				}
 			};
+			anchor.current = transition.current;
 			window.requestAnimationFrame(step);
 		}
 	}, [current, scrollTarget, step, target]);

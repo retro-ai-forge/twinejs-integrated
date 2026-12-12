@@ -3,6 +3,7 @@ import {createHashHistory} from 'history';
 import * as React from 'react';
 import {HashRouter, Route} from 'react-router-dom';
 import {usePublishing} from '../../../store/use-publishing';
+import {sealedPage} from '../../../util/replace-dom';
 import {StoryProofRoute} from '../story-proof-route';
 
 jest.mock('../../../store/use-publishing');
@@ -23,15 +24,18 @@ describe('<StoryProofRoute>', () => {
 		);
 	}
 
-	it('replaces the DOM with a proofing version of the story in :storyId', async () => {
+	it('replaces the DOM with a proofing version of the story in :storyId, in a sealed frame', async () => {
 		const proofStory = jest.fn(
 			jest.fn(() => Promise.resolve('mock-proofed-story'))
 		);
 
 		usePublishingMock.mockReturnValue({proofStory});
 		renderComponent('/stories/123/proof');
+		// replaceDom shows every story page in a sealed frame (util/replace-dom.ts).
 		await waitFor(() =>
-			expect(document.body.textContent).toBe('mock-proofed-story')
+			expect(document.querySelector('iframe')?.getAttribute('srcdoc')).toBe(
+				sealedPage('mock-proofed-story')
+			)
 		);
 		expect(proofStory.mock.calls).toEqual([['123']]);
 	});

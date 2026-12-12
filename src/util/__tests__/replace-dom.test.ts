@@ -25,6 +25,13 @@ describe('replaceDom', () => {
 		);
 	});
 
+	it('shows its background through a story page without one: dark, or as given (Proof: white)', () => {
+		replaceDom(story);
+		expect(document.querySelector('style')?.textContent).toContain('background:#111');
+		replaceDom(story, '#fff');
+		expect(document.querySelector('style')?.textContent).toContain('background:#fff');
+	});
+
 	it('seals the frame: scripts run, but never with the page’s origin', () => {
 		replaceDom(story);
 

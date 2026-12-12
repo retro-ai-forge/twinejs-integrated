@@ -67,7 +67,7 @@ A story format's code runs on the app's address with the viewer's login (its edi
 
 ### Publishing a story
 
-`src/util/publish.ts` turns a story into SugarCube's page: every scene, name and tag escaped, image file names rewritten to bucket URLs (`src/util/twine-images.ts`), and the Wudlands runtime added (`src/util/wudlands-runtime.ts`: the `<<area>>` hotspot command, the sidebar stowed, the stylesheet layers around the author's stylesheet). The engine builds its pages with the same code.
+`src/util/publish.ts` turns a story into SugarCube's page: every scene, name and tag escaped, image file names rewritten to bucket URLs (`src/util/twine-images.ts`), and the Wudlands runtime added (`src/util/wudlands-runtime.ts`: the `<<area>>` hotspot command, the sidebar stowed, the stylesheet layers around the author's stylesheet). The engine builds its pages with the same code. An archive (Library > Archive) holds each story without the runtime and the layers, and importing a published file takes them off again (`unwrapWudlandsScript`, `unwrapWudlandsStylesheet` in `src/util/import.ts`): a story keeps only what its author wrote, or its next submission would be refused for the platform's own CSS.
 
 ### Sealed frame for every story run
 

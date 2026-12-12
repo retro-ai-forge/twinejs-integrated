@@ -13,7 +13,7 @@ export const StoryProofRoute: React.FC = () => {
 	React.useEffect(() => {
 		async function load() {
 			try {
-				replaceDom(await proofStory(storyId));
+				replaceDom(await proofStory(storyId), '#fff');
 			} catch (error) {
 				setPublishError(error as Error);
 			}

@@ -1,4 +1,10 @@
 import {importStories} from '../import';
+import {fakeAppInfo, fakeStory} from '../../test-util';
+import {publishArchive, publishStory} from '../publish';
+import {
+	unwrapWudlandsScript,
+	unwrapWudlandsStylesheet
+} from '../wudlands-runtime';
 
 const testHtml = `
 <tw-storydata name="Test" startnode="1" zoom="1.5" creator="Twine" creator-version="2.0.11" ifid="3AE380EE-4B34-4D0D-A8E2-BE624EB271C9" format="SugarCube" options="" hidden><tw-tag name="my-tag" color="purple" /><style role="stylesheet" id="twine-user-stylesheet" type="text/twine-css">* { color: red }
@@ -129,5 +135,72 @@ describe('importStories', () => {
 				story.passages.every(passage => passage.story === story.id)
 			)
 		).toBe(true);
+	});
+});
+
+// Publishing wraps a story's script and stylesheet in the Wudlands layers
+// (wudlands-runtime.ts); a story imported from a published file or an archive
+// must keep only what its author wrote, or its next submission is refused for
+// the platform's own CSS.
+describe('importStories() of a published story', () => {
+	const appInfo = fakeAppInfo();
+
+	it("keeps only the story's own script and stylesheet", () => {
+		const story = fakeStory(1);
+		const [imported] = importStories(publishStory(story, appInfo));
+
+		expect(imported.script).toBe(story.script);
+		expect(imported.stylesheet).toBe(story.stylesheet);
+	});
+
+	it('also when the story has neither', () => {
+		const story = {...fakeStory(1), script: '', stylesheet: ''};
+		const [imported] = importStories(publishStory(story, appInfo));
+
+		expect(imported.script).toBe('');
+		expect(imported.stylesheet).toBe('');
+	});
+
+	it("takes a test party's lines off with the runtime", () => {
+		const story = fakeStory(1);
+		const party = {
+			characters: [{id: 'test1', name: 'Grimjaw Ironfoot', mercy: 0}],
+			legendPairs: [['mercy', 'cruelty']] as [string, string][]
+		};
+		const [imported] = importStories(publishStory(story, appInfo, {party}));
+
+		expect(imported.script).toBe(story.script);
+	});
+
+	it('reads an archive, which holds no Wudlands layers, the same way', () => {
+		const stories = [fakeStory(1), fakeStory(1)];
+		const imported = importStories(publishArchive(stories, appInfo));
+
+		expect(imported.map(s => [s.script, s.stylesheet])).toEqual(
+			stories.map(s => [s.script, s.stylesheet])
+		);
+	});
+
+	it('takes the platform CSS off a file from before 2026-11-22 too', () => {
+		// Both layers were shorter then; the platform layer began with the same line.
+		const oldDefaults =
+			'\n/* --- Wudlands defaults (override these in your own StoryStylesheet) --- */\n' +
+			'.passage img {\n\tdisplay: block;\n}\n';
+		const oldPlatform =
+			'\n/* --- Wudlands: collapse the UI bar to a floating toggle --- */\n' +
+			'#ui-bar.stowed { left: -17.5em !important; }\n';
+
+		expect(
+			unwrapWudlandsStylesheet(
+				oldDefaults + '\n.mine { color: red; }\n' + oldPlatform
+			)
+		).toBe(oldDefaults + '\n.mine { color: red; }');
+	});
+
+	it('leaves a script and stylesheet without the layers as they are', () => {
+		expect(unwrapWudlandsScript("alert('hi');")).toBe("alert('hi');");
+		expect(unwrapWudlandsStylesheet('* { color: red }')).toBe(
+			'* { color: red }'
+		);
 	});
 });

@@ -37,7 +37,12 @@ function checkPassageElAgainstData(el: Element, passage: Passage) {
 	expect(el.getAttribute('size')).toBe(`${passage.width},${passage.height}`);
 }
 
-function checkStoryElAgainstData(el: Element, story: Story, appInfo: AppInfo) {
+function checkStoryElAgainstData(
+	el: Element,
+	story: Story,
+	appInfo: AppInfo,
+	bare = false
+) {
 	expect(el.getAttribute('name')).toBe(story.name);
 	expect(el.getAttribute('creator')).toBe(appInfo.name);
 	expect(el.getAttribute('creator-version')).toBe(appInfo.version);
@@ -50,14 +55,19 @@ function checkStoryElAgainstData(el: Element, story: Story, appInfo: AppInfo) {
 	const styleEls = el.querySelectorAll('[type="text/twine-css"]');
 
 	expect(styleEls.length).toBe(1);
-	// The story's own CSS between the Wudlands layers (wudlands-runtime.ts).
-	expect(styleEls[0].textContent).toBe(wudlandsStylesheet(story.stylesheet));
+	// The story's own CSS, between the Wudlands layers unless bare
+	// (wudlands-runtime.ts).
+	expect(styleEls[0].textContent).toBe(
+		bare ? story.stylesheet : wudlandsStylesheet(story.stylesheet)
+	);
 
 	const scriptEls = el.querySelectorAll('[type="text/twine-javascript"]');
 
 	expect(scriptEls.length).toBe(1);
-	// The story's own script, then the Wudlands runtime.
-	expect(scriptEls[0].textContent).toBe(wudlandsScript(story.script));
+	// The story's own script, then the Wudlands runtime unless bare.
+	expect(scriptEls[0].textContent).toBe(
+		bare ? story.script : wudlandsScript(story.script)
+	);
 
 	const tagEls = el.querySelectorAll('tw-tag');
 
@@ -94,7 +104,7 @@ beforeEach(() => {
 });
 
 describe('publishArchive()', () => {
-	it('publishes an archive of all stories', () => {
+	it('publishes an archive of all stories, without the Wudlands layers: it is imported again, never played', () => {
 		const result = publish.publishArchive([story, story], appInfo);
 
 		expect(typeof result).toBe('string');
@@ -104,7 +114,7 @@ describe('publishArchive()', () => {
 		expect(storyEls.length).toBe(2);
 
 		Array.from(storyEls).forEach(el =>
-			checkStoryElAgainstData(el, story, appInfo)
+			checkStoryElAgainstData(el, story, appInfo, true)
 		);
 	});
 });

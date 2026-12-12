@@ -83,7 +83,10 @@ export function sealedPage(html: string): string {
 // origin of its own - no cookie, no API as the viewer, no localStorage, no
 // access to this page - and its content rules let it reach nothing outside
 // (SEALED_FRAME_CSP). The same for every story, the author's own included.
-export function replaceDom(html: string) {
+// `background` shows through a page that sets none of its own: dark for
+// SugarCube (no white flash while it starts), white for Proof (Paperthin's
+// black text sets no background).
+export function replaceDom(html: string, background = '#111') {
 	// Blast JS globals.
 
 	delete (window as any).CodeMirror;
@@ -105,7 +108,7 @@ export function replaceDom(html: string) {
 		'<!doctype html><html><head><meta charset="utf-8">' +
 			'<meta name="viewport" content="width=device-width, initial-scale=1">' +
 			'<title></title>' +
-			'<style>html,body{margin:0;height:100%;overflow:hidden;background:#111}' +
+			`<style>html,body{margin:0;height:100%;overflow:hidden;background:${background}}` +
 			'iframe{display:block;width:100%;height:100%;border:0}</style>' +
 			'</head><body></body></html>'
 	);
