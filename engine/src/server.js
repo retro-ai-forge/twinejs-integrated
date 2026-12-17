@@ -5,11 +5,15 @@
 //
 // Settings (environment):
 //   PORT            8080
-//   WORKER_MODE     single-use (both engines, the default: a fresh worker per
-//                   call) or shared (no longer deployed, since 2026-12-06)
-//   WORKERS         workers at once (default: one per CPU)
+//   WORKER_MODE     per-run (both engines from 2026-12-17, the default: the
+//                   calls of one story in one run share a kept worker),
+//                   single-use (a fresh worker per call, 2026-12-06 to 12-17)
+//                   or shared (no longer deployed, since 2026-12-06)
+//   WORKERS         calls at once (default: one per CPU)
 //   TIME_LIMIT_MS   2000 per call
 //   MEMORY_MB       256 per worker
+//   KEPT_MAX        8 kept workers at most (per-run; about 60 MB each when idle)
+//   IDLE_MS         120000: a kept worker idle this long is ended (per-run)
 
 const http = require('http');
 const {buildPage} = require('./page');
@@ -19,6 +23,9 @@ const {ENGINE_VERSION} = require('./version');
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const PAGE_CACHE_SIZE = 50;
 const CALLS = new Set(['start', 'step', 'move']);
+// The control layer's name for one story frame of one run: opaque, never a
+// session id, wallet or anything about a player.
+const RUN_TOKEN = /^[A-Za-z0-9_-]{8,100}$/;
 
 class PageCache {
 	constructor(size) {
@@ -71,9 +78,12 @@ function requestProblem(call, body) {
 	if (!isObject(body)) {
 		return 'the request is a JSON object';
 	}
-	const {snapshot, frame, party, choice, picks, move, keep, results} = body;
+	const {snapshot, frame, party, choice, picks, move, keep, results, run} = body;
 	if (!isObject(snapshot) || !shortText(snapshot.id, 300)) {
 		return 'snapshot.id is missing';
+	}
+	if (run != null && !(typeof run === 'string' && RUN_TOKEN.test(run))) {
+		return 'run is a token of 8 to 100 letters, digits, - or _';
 	}
 	if (snapshot.story != null && !(isObject(snapshot.story) && Array.isArray(snapshot.story.passages))) {
 		return 'snapshot.story holds the story with its passages';
@@ -148,12 +158,22 @@ function createEngine(options = {}) {
 		if (call !== 'start' && body.frame.engineVersion !== ENGINE_VERSION) {
 			return {code: 200, answer: {status: 'version_mismatch', engineVersion: ENGINE_VERSION}};
 		}
-		const request = {...body, snapshot: {id: snapshot.id}};
+		const {run, ...rest} = body;
+		const request = {...rest, snapshot: {id: snapshot.id}};
+		// The run's worker plays only this story: a side story in the same run
+		// gets its own (the snapshot id is part of the key).
+		const key = run ? `${run}|${snapshot.id}` : null;
+		const info = {};
 		const started = Date.now();
-		const answer = await pool.run(call, page, request);
-		// One line per call for Cloud Run's logs: nothing about the story or the players.
+		const answer = await pool.run(call, page, request, key, info);
+		// One line per call for Cloud Run's logs: nothing about the story or the
+		// players. `wait`: queued and waiting for the worker to be ready; `play`:
+		// the call itself (what the time limit counts); `worker`: kept or fresh.
 		if (options.log !== false) {
-			console.log(JSON.stringify({severity: 'INFO', engine: pool.mode, call, status: answer.status, ms: Date.now() - started}));
+			console.log(JSON.stringify({
+				severity: 'INFO', engine: pool.mode, call, status: answer.status, ms: Date.now() - started,
+				wait: info.waitMs, play: info.playMs, worker: info.kept ? 'kept' : 'fresh'
+			}));
 		}
 		return {code: 200, answer};
 	}
@@ -170,7 +190,7 @@ function createEngine(options = {}) {
 		// Not /healthz: Cloud Run's front end reserves some paths ending in z and
 		// answers them with 404 itself, before the request reaches the engine.
 		if (req.method === 'GET' && url.pathname === '/health') {
-			return send(200, {ok: true, engineVersion: ENGINE_VERSION, mode: pool.mode});
+			return send(200, {ok: true, engineVersion: ENGINE_VERSION, mode: pool.mode, kept: pool.kept ? pool.kept.size : 0});
 		}
 		if (req.method !== 'POST' || !CALLS.has(call)) {
 			return send(404, {status: 'not_found'});
@@ -225,10 +245,12 @@ function createEngine(options = {}) {
 
 if (require.main === module) {
 	const engine = createEngine({
-		mode: process.env.WORKER_MODE || 'single-use',
+		mode: process.env.WORKER_MODE || 'per-run',
 		workers: process.env.WORKERS ? Number(process.env.WORKERS) : undefined,
 		timeLimitMs: Number(process.env.TIME_LIMIT_MS || 2000),
-		memoryMb: Number(process.env.MEMORY_MB || 256)
+		memoryMb: Number(process.env.MEMORY_MB || 256),
+		keptMax: Number(process.env.KEPT_MAX || 8),
+		idleMs: Number(process.env.IDLE_MS || 120000)
 	});
 	const port = Number(process.env.PORT || 8080);
 	engine.server.listen(port, () => {

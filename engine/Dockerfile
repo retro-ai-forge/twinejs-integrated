@@ -1,5 +1,6 @@
 # The story engine, deployed as engine-test and engine-live, both with
-# WORKER_MODE=single-use (a fresh worker per click); see SETUP.md "Story engines".
+# WORKER_MODE=per-run (one worker per run, kept between its clicks); see the
+# app's SETUP.md "Story engines".
 #
 # Build from the twinejs-integrated folder (it needs the editor's publish code,
 # runtime and SugarCube format):

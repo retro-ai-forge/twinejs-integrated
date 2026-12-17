@@ -1,9 +1,22 @@
 // Runs engine calls in worker threads, with a time and a memory limit
 // (ARCHITECTURE.md "Engines"):
 //
-//   single-use (both engines, decided 2026-12-06): every call gets a fresh
-//     worker, ended afterwards, so a story can only damage its own call. A few
-//     workers are started in advance, so the call doesn't wait for one.
+//   per-run (both engines, decided 2026-12-17): the calls of one story in one
+//     run share a worker, kept between them, so a story can spoil only the
+//     rest of its own run, never another run's or another story's. The caller
+//     names the run (`key`: the control layer's opaque run token with the
+//     snapshot id). A call without a key, or for a kept worker that is busy,
+//     gets a fresh worker that is ended afterwards, as in single-use. A kept
+//     worker is ended when it has been idle for `idleMs`; at once when it uses
+//     CPU while idle (`idleCpuMs` in one check: story code that got out of
+//     its page could otherwise burn the instance's CPU between clicks); after
+//     a call that didn't end well (time_limit, story_error, too_large); after
+//     `recycleAfter` calls; and when more than `keptMax` are kept, the least
+//     recently used idle one first. Every call still restores the state the
+//     caller sends: the worker's memory decides nothing.
+//   single-use (both engines from 2026-12-06 to 12-17): every call gets a
+//     fresh worker, ended afterwards, so a story can only damage its own call.
+//     A few workers are started in advance, so the call doesn't wait for one.
 //   shared (no longer deployed): a fixed number of workers play many calls
 //     each and are replaced after `recycleAfter` calls (the process grows
 //     slowly, measured 2026-11-19). Kept and tested, unused.
@@ -19,13 +32,15 @@ const {Worker} = require('worker_threads');
 const {ENGINE_VERSION} = require('./version');
 
 const WORKER_FILE = path.join(__dirname, 'worker.js');
+// Answers after which a kept worker plays on; any other ends it.
+const HEALTHY = new Set(['ok', 'refused', 'check']);
 
 class EngineWorker {
-	constructor(memoryMb) {
+	constructor(memoryMb, workerFile = WORKER_FILE) {
 		this.calls = 0;
 		this.dead = false;
 		this.pending = null;
-		this.worker = new Worker(WORKER_FILE, {
+		this.worker = new Worker(workerFile, {
 			resourceLimits: {maxOldGenerationSizeMb: memoryMb, maxYoungGenerationSizeMb: 32},
 			stdout: false,
 			stderr: false
@@ -60,11 +75,12 @@ class EngineWorker {
 		}
 	}
 
-	async run(id, call, html, request, timeLimitMs) {
+	async run(id, call, html, request, timeLimitMs, onStart = () => {}) {
 		if (!(await this.ready) || this.dead) {
 			return {status: 'story_error', engineVersion: ENGINE_VERSION, message: 'the engine worker did not start'};
 		}
 		this.calls += 1;
+		onStart();
 		return new Promise(resolve => {
 			const timer = setTimeout(() => {
 				finish({status: 'time_limit', engineVersion: ENGINE_VERSION, message: `over ${timeLimitMs} ms`});
@@ -96,52 +112,80 @@ class EnginePool {
 		spare = 1,
 		recycleAfter = 300,
 		timeLimitMs = 2000,
-		memoryMb = 256
+		memoryMb = 256,
+		idleMs = 120000,
+		keptMax = 8,
+		idleCpuMs = 50,
+		idleCheckMs = 1000,
+		workerFile = WORKER_FILE
 	} = {}) {
-		if (!['shared', 'single-use'].includes(mode)) {
+		if (!['shared', 'single-use', 'per-run'].includes(mode)) {
 			throw new Error(`unknown worker mode ${mode}`);
 		}
-		Object.assign(this, {mode, spare, recycleAfter, timeLimitMs, memoryMb});
+		Object.assign(this, {mode, spare, recycleAfter, timeLimitMs, memoryMb, idleMs, keptMax, idleCpuMs, workerFile});
 		this.nextId = 0;
 		this.queue = [];
 		this.closed = false;
+		// What happened to kept workers, for the health check and the tests.
+		this.ended = {idle: 0, idleCpu: 0, full: 0};
 		if (mode === 'shared') {
-			this.idle = Array.from({length: workers}, () => new EngineWorker(memoryMb));
+			this.idle = Array.from({length: workers}, () => this.newWorker());
 		} else {
 			this.maxRunning = workers;
 			this.running = 0;
-			this.spares = Array.from({length: spare}, () => new EngineWorker(memoryMb));
+			this.spares = Array.from({length: spare}, () => this.newWorker());
+		}
+		if (mode === 'per-run') {
+			this.kept = new Map();
+			this.watch = setInterval(() => this.checkKept(), idleCheckMs);
+			this.watch.unref();
 		}
 	}
 
-	run(call, html, request) {
+	newWorker() {
+		return new EngineWorker(this.memoryMb, this.workerFile);
+	}
+
+	/**
+	 * Plays a call. `key` names the run's worker (per-run only; null for none).
+	 * `info`, when given, is filled in: `kept` (a kept worker played it), `waitMs`
+	 * (queued and waiting for the worker to be ready), `playMs` (the call itself).
+	 */
+	run(call, html, request, key = null, info = null) {
 		if (this.closed) {
 			return Promise.resolve({status: 'story_error', engineVersion: ENGINE_VERSION, message: 'the engine is shutting down'});
 		}
 		return new Promise(resolve => {
-			this.queue.push({call, html, request, resolve});
+			this.queue.push({call, html, request, resolve, key, info, queuedAt: Date.now()});
 			this.next();
 		});
 	}
 
 	next() {
 		while (this.queue.length) {
-			const worker = this.takeWorker();
+			const job = this.queue[0];
+			const worker = this.takeWorker(job);
 			if (!worker) {
 				return;
 			}
-			const job = this.queue.shift();
+			this.queue.shift();
 			this.nextId += 1;
+			let startedAt = Date.now();
 			worker
-				.run(this.nextId, job.call, job.html, job.request, this.timeLimitMs)
+				.run(this.nextId, job.call, job.html, job.request, this.timeLimitMs, () => {
+					startedAt = Date.now();
+				})
 				.then(answer => {
+					if (job.info) {
+						Object.assign(job.info, {kept: job.reused === true, waitMs: startedAt - job.queuedAt, playMs: Date.now() - startedAt});
+					}
 					job.resolve(answer);
-					this.giveBack(worker);
+					this.giveBack(worker, job, answer);
 				});
 		}
 	}
 
-	takeWorker() {
+	takeWorker(job) {
 		if (this.mode === 'shared') {
 			return this.idle.shift() || null;
 		}
@@ -149,12 +193,50 @@ class EnginePool {
 			return null;
 		}
 		this.running += 1;
+		if (this.mode === 'per-run' && job.key) {
+			let entry = this.kept.get(job.key);
+			if (entry && !entry.busy && entry.worker.dead) {
+				// Died while idle (out of memory, a crash): replaced below.
+				this.kept.delete(job.key);
+				entry = undefined;
+			}
+			if (entry && !entry.busy) {
+				entry.busy = true;
+				job.reused = true;
+				return entry.worker;
+			}
+			// Kept for this run but busy (a second call at once): a fresh worker
+			// for this call only. None kept yet: a fresh one, kept afterwards.
+			job.keepAs = entry ? null : job.key;
+		}
 		// The replacement is started once this call is done (giveBack), so it
 		// doesn't take CPU from the call (engine-test has a single vCPU).
-		return this.spares.shift() || new EngineWorker(this.memoryMb);
+		return this.spares.shift() || this.newWorker();
 	}
 
-	giveBack(worker) {
+	giveBack(worker, job, answer) {
+		if (this.mode === 'per-run') {
+			this.running -= 1;
+			const healthy = !worker.dead && HEALTHY.has(answer.status) && worker.calls < this.recycleAfter && !this.closed;
+			if (job.reused) {
+				const entry = this.kept.get(job.key);
+				if (healthy && entry && entry.worker === worker) {
+					this.rest(entry);
+				} else {
+					this.forget(job.key, worker);
+				}
+			} else if (job.keepAs && healthy && !this.kept.has(job.keepAs)) {
+				const entry = {worker, busy: false};
+				this.rest(entry);
+				this.kept.set(job.keepAs, entry);
+			} else {
+				worker.end();
+			}
+			this.trimKept();
+			this.refillSpares();
+			this.next();
+			return;
+		}
 		if (this.mode === 'shared') {
 			if (worker.dead || worker.calls >= this.recycleAfter) {
 				worker.end();
@@ -167,17 +249,84 @@ class EnginePool {
 		} else {
 			worker.end();
 			this.running -= 1;
-			if (!this.closed && this.spares.length < this.spare) {
-				this.spares.push(new EngineWorker(this.memoryMb));
-			}
+			this.refillSpares();
 		}
 		this.next();
 	}
 
+	refillSpares() {
+		if (!this.closed && this.spares.length < this.spare) {
+			this.spares.push(this.newWorker());
+		}
+	}
+
+	/** A kept worker done with a call: idle from now, its CPU use counted from here. */
+	rest(entry) {
+		entry.busy = false;
+		entry.usedAt = Date.now();
+		entry.cpu = entry.worker.worker.performance.eventLoopUtilization();
+	}
+
+	forget(key, worker) {
+		if (this.kept.get(key)?.worker === worker) {
+			this.kept.delete(key);
+		}
+		worker.end();
+	}
+
+	/** At most keptMax kept: the least recently used idle ones go first. */
+	trimKept() {
+		while (this.kept.size > this.keptMax) {
+			let oldest = null;
+			for (const [key, entry] of this.kept) {
+				if (!entry.busy && (!oldest || entry.usedAt < oldest[1].usedAt)) {
+					oldest = [key, entry];
+				}
+			}
+			if (!oldest) {
+				return;
+			}
+			this.ended.full += 1;
+			this.forget(oldest[0], oldest[1].worker);
+		}
+	}
+
+	/** Ends kept workers idle too long, or using CPU while idle. */
+	checkKept() {
+		const now = Date.now();
+		for (const [key, entry] of this.kept) {
+			if (entry.busy) {
+				continue;
+			}
+			if (entry.worker.dead) {
+				this.kept.delete(key);
+				continue;
+			}
+			if (now - entry.usedAt > this.idleMs) {
+				this.ended.idle += 1;
+				this.forget(key, entry.worker);
+				continue;
+			}
+			const used = entry.worker.worker.performance.eventLoopUtilization(entry.cpu);
+			if (used.active > this.idleCpuMs) {
+				this.ended.idleCpu += 1;
+				this.forget(key, entry.worker);
+				continue;
+			}
+			entry.cpu = entry.worker.worker.performance.eventLoopUtilization();
+		}
+	}
+
 	async close() {
 		this.closed = true;
-		for (const worker of [...(this.idle || []), ...(this.spares || [])]) {
+		if (this.watch) {
+			clearInterval(this.watch);
+		}
+		for (const worker of [...(this.idle || []), ...(this.spares || []), ...[...(this.kept || new Map()).values()].map(e => e.worker)]) {
 			worker.end();
+		}
+		if (this.kept) {
+			this.kept.clear();
 		}
 	}
 }

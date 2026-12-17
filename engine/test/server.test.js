@@ -71,6 +71,32 @@ test('a state from another engine version answers version_mismatch', async () =>
 	}
 });
 
+test('per-run over HTTP: a run token keeps the worker for the next click of that story', async () => {
+	const engine = createEngine({mode: 'per-run', workers: 1, log: false});
+	const base = await listening(engine);
+	try {
+		const snapshot = {id: 'author:story:run', story: STORY};
+		const run = 'Rk3x9-QwZ_0a';
+		const started = await post(base, 'start', {snapshot, party: party(), run});
+		assert.equal(started.answer.status, 'ok', started.answer.message);
+		assert.equal((await (await fetch(`${base}/health`)).json()).kept, 1);
+		const kept = engine.pool.kept.get(`${run}|${snapshot.id}`).worker;
+		const stepped = await post(base, 'step', {
+			snapshot: {id: snapshot.id},
+			frame: {state: started.answer.state, engineVersion: started.answer.engineVersion},
+			party: party(),
+			choice: {label: 'Go on'},
+			run
+		});
+		assert.equal(stepped.answer.status, 'ok', stepped.answer.message);
+		assert.equal(stepped.answer.scene.name, 'Next');
+		assert.equal(engine.pool.kept.get(`${run}|${snapshot.id}`).worker, kept, 'the same worker played the step');
+		assert.equal(engine.pool.kept.size, 1);
+	} finally {
+		await engine.close();
+	}
+});
+
 test('malformed requests are refused before any story runs', async () => {
 	const engine = createEngine({mode: 'shared', workers: 1, log: false});
 	const base = await listening(engine);
@@ -81,6 +107,8 @@ test('malformed requests are refused before any story runs', async () => {
 			['start', {snapshot, party: {now: [], leadId: 'c1'}}, /1 to 4/],
 			['start', {snapshot, party: {...party(), leadId: 'nobody'}}, /leadId/],
 			['start', {snapshot, party: party(), keep: {x: {nested: 1}}}, /plain values/],
+			['start', {snapshot, party: party(), run: 'short'}, /run is a token/],
+			['start', {snapshot, party: party(), run: 'not a token!'}, /run is a token/],
 			['step', {snapshot, party: party(), choice: {label: 'Go on'}}, /frame\.state/],
 			['step', {snapshot, frame: {state: '{}', engineVersion: ENGINE_VERSION}, party: party(), choice: {}}, /label or a handle/],
 			['move', {snapshot, frame: {state: '{}', engineVersion: ENGINE_VERSION}, party: party()}, /move\.to/]
@@ -91,7 +119,7 @@ test('malformed requests are refused before any story runs', async () => {
 			assert.match(answer.message, message);
 		}
 		const health = await (await fetch(`${base}/health`)).json();
-		assert.deepEqual(health, {ok: true, engineVersion: ENGINE_VERSION, mode: 'shared'});
+		assert.deepEqual(health, {ok: true, engineVersion: ENGINE_VERSION, mode: 'shared', kept: 0});
 		assert.equal((await fetch(`${base}/other`, {method: 'POST'})).status, 404);
 	} finally {
 		await engine.close();

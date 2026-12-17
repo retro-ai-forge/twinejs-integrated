@@ -191,9 +191,9 @@ jsdom's script settings can't prevent this: with scripts off SugarCube never sta
 3. **Node's permission model:** no child processes and no file access beyond its own files (in the test it blocked the shell command and the file read). It can't block the network, hence the platform rule.
 4. **jsdom settings:** `runScripts: "dangerously"`, because SugarCube itself is a script; `resources` off, so the page fetches nothing.
 5. **Limits:** a time limit per click (2 seconds stopped an endless loop in the test) and a memory limit.
-6. **A fresh worker for every click** (decided 2026-12-06, on both engines; nothing shared any more): every click gets a clean worker, ended afterwards, so a story can only damage its own click - never another player's, not even its own next one. Workers are worker threads (`engine/src/pool.js`), each its own JavaScript world (a V8 isolate), so story code in one can't reach another's pages or players; the whole process, workers included, runs under Node's permission model, which holds in worker threads too (checked in Node 22.22: reading files outside the engine, writing files and starting programs are refused there, `engine/test/server.test.js`). A worker over the time limit is ended (`time_limit`); one that runs out of its memory (256 MB) dies (`story_error`).
+6. **One worker per run** (decided 2026-12-17, on both engines; a fresh worker for every click from 2026-12-06): the clicks of one story in one run share a worker, kept between them, so a story can spoil only the rest of its own run - never another player's, another run's or another story's. The worker is named by the control layer's opaque `run` token with the snapshot id, every click restores the state the control layer sends, and a kept worker is ended when it has been idle for 2 minutes, at once when it uses CPU while idle (story code that got out of its page could otherwise burn the instance's CPU between clicks; tested with such a story, `engine/test/pool.test.js`), after a call that didn't end well and after 300 calls; at most `KEPT_MAX` are kept. Workers are worker threads (`engine/src/pool.js`), each its own JavaScript world (a V8 isolate), so story code in one can't reach another's pages or players; the whole process, workers included, runs under Node's permission model, which holds in worker threads too (checked in Node 22.22: reading files outside the engine, writing files and starting programs are refused there, `engine/test/server.test.js`). A worker over the time limit is ended (`time_limit`); one that runs out of its memory (256 MB) dies (`story_error`).
 
-**Shared workers are gone** (2026-12-06). Until then `engine-live` let one worker play many clicks of reviewed stories, an accepted risk (2026-11-19): a harmful story that got past the story check and review could, until its worker restarted, change other stories' scenes in that worker (for example add a fake "reconnect your wallet" message), read their text and players' variables, push their players into `LastResort`, and report false results. A fresh worker per click closes that for about 0.35 s more CPU per click, a fraction of a cent per run (`ARCHITECTURE.md` "Engines"). What remains: the workers of one moment are threads of one process, which Node doesn't treat as a wall against harmful code; the wall between the two Cloud Run services keeps unreviewed stories (`engine-test`) away from the machines that serve players.
+**Shared workers are gone** (2026-12-06). Until then `engine-live` let one worker play many clicks of reviewed stories, an accepted risk (2026-11-19): a harmful story that got past the story check and review could, until its worker restarted, change other stories' scenes in that worker (for example add a fake "reconnect your wallet" message), read their text and players' variables, push their players into `LastResort`, and report false results. A fresh worker per click closed that for about 0.35 s more CPU per click (laptop; about 0.9 s on Cloud Run, measured 2026-12-17); one worker per run keeps it closed between runs and stories for a quarter of that cost (`ARCHITECTURE.md` "Engines"). What remains: the workers of one moment are threads of one process, which Node doesn't treat as a wall against harmful code; the wall between the two Cloud Run services keeps unreviewed stories (`engine-test`) away from the machines that serve players.
 
 ### The engine's API (draft, 2026-11-22)
 
@@ -221,7 +221,8 @@ Internal HTTP with JSON, called only by `serverless-wudlands` (Google ID token, 
   "results": { "sideResult": "fled" },
   "choice":  { "label": "Climb the cliff" },
   "picks":   [ "North", "Move carefully", "Sword" ],
-  "move":    { "to": "Retreat" }
+  "move":    { "to": "Retreat" },
+  "run":     "Rk3x9-QwZ_0a"
 }
 ```
 
@@ -233,6 +234,7 @@ Internal HTTP with JSON, called only by `serverless-wudlands` (Google ID token, 
 - **`results`:** only when a parked frame resumes after a pop: variables written into its state before the remembered click is applied (such as the side story's outcome).
 - **`choice`:** only on `/step`: `{"label": "…"}` for a link or button, `{"handle": "h1"}` for a hotspot (handles come with the previous answer).
 - **`picks`:** only on `/step`: the texts the player picked, that is the label of each selected radio button and ticked checkbox and the chosen option of each drop-down and cycle. Every text a player can pick appears once in its scene (story check), so the text alone says which input it belongs to. A radio group or list without a pick keeps the value the story gave it; an unticked checkbox isn't listed.
+- **`run`:** an opaque token the control layer makes for one story frame of one run (8 to 100 letters, digits, `-` or `_`; never a session id, wallet or anything about a player) and sends with every call of that frame. The engine keeps the frame's worker under it and the snapshot id. Without it a call gets a fresh worker, ended afterwards.
 - **`move.to`:** only on `/move`: `Retreat`, `LastResort`, or one of the two scenes of the check the previous answer reported.
 
 **Answer:**
@@ -298,8 +300,8 @@ engine/
 │                        the built-in SugarCube format.js into build/, with stand-ins for i18n and image names
 ├── src/
 │   ├── server.js        internal HTTP API: /start, /step, /move, /health; request checks; pages cached per snapshot id
-│   ├── pool.js          worker threads: a fresh one per call (single-use; the shared mode stays, unused),
-│   │                    time limit (2 s), memory limit (256 MB)
+│   ├── pool.js          worker threads: one per run, kept between its clicks (per-run; the single-use and
+│   │                    shared modes stay, unused), time limit (2 s), memory limit (256 MB)
 │   ├── worker.js        one worker: plays calls
 │   ├── play.js          one call: restore, put variables back, picks, click, party in, count Legend and $keep_ changes
 │   ├── page.js          builds the story page with the editor's publish code; a story's own Story JavaScript is never used
@@ -318,7 +320,7 @@ engine/
                          repository's .dockerignore, for Docker builders without BuildKit)
 ```
 
-**Measured 2026-11-22** on a laptop, a small scene: a call takes about 175 ms in one worker (building the page in jsdom and starting SugarCube are most of it), 190 ms through shared workers, and 520 ms through single-use workers (a fresh worker each time). The image is 353 MB. **On Cloud Run** (first deploy, 2026-11-22): a step took 0.55-0.63 s on `engine-live` (2 vCPU, shared) and 1.3-1.9 s on `engine-test` (1 vCPU, single-use), because the next fresh worker loaded at the same time as the call and Cloud Run gives no CPU between requests; since then the next worker starts after the call and `engine-test` runs with CPU always on (`--no-cpu-throttling`). Every call writes one log line (`engine`, `call`, `status`, `ms`; nothing about the story or players). Still to measure: large stories.
+**Measured 2026-11-22** on a laptop, a small scene: a call takes about 175 ms in one worker (building the page in jsdom and starting SugarCube are most of it), 190 ms through shared workers, and 520 ms through single-use workers (a fresh worker each time). The image is 353 MB. **On Cloud Run** (first deploy, 2026-11-22): a step took 0.55-0.63 s on `engine-live` (2 vCPU, shared) and 1.3-1.9 s on `engine-test` (1 vCPU, single-use), because the next fresh worker loaded at the same time as the call and Cloud Run gives no CPU between requests; since then the next worker starts after the call and `engine-test` runs with CPU always on (`--no-cpu-throttling`). Every call writes one log line (`engine`, `call`, `status`, `ms`, and since 2026-12-17 `wait` (queued and waiting for the worker), `play` (the call itself, what the time limit counts) and `worker` (`kept` or `fresh`); nothing about the story or players). **One worker per run, 2026-12-17,** on one laptop core (`taskset`): 5.4 clicks per second instead of 1.3 with a fresh worker per click, one player's click 0.15 s instead of 0.73 s; a kept, idle worker holds about 60 MB and uses no CPU. Still to measure: large stories.
 
 The main app's Dockerfile stays as it is. Deploying is done from the main app with `scripts/deploy_engines.sh`: it runs `npm test`, builds and pushes the image tagged with this repository's commit (it warns about uncommitted engine changes, which the tag wouldn't match), deploys both services and checks them (`SETUP.md` "Story engines" in the main app).
 
