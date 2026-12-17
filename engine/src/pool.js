@@ -7,9 +7,11 @@
 //     names the run (`key`: the control layer's opaque run token with the
 //     snapshot id). A call without a key, or for a kept worker that is busy,
 //     gets a fresh worker that is ended afterwards, as in single-use. A kept
-//     worker is ended when it has been idle for `idleMs`; at once when it uses
-//     CPU while idle (`idleCpuMs` in one check: story code that got out of
-//     its page could otherwise burn the instance's CPU between clicks); after
+//     worker is ended when it has been idle for `idleMs`; when it keeps using
+//     CPU while idle (busy more than `idleCpuShare` of the time in `hotChecks`
+//     checks in a row: story code that got out of its page could otherwise
+//     burn the instance's CPU between clicks; a single spike is housekeeping,
+//     measured on 2026-12-17 at up to about 100 ms in a one-second check); after
 //     a call that didn't end well (time_limit, story_error, too_large); after
 //     `recycleAfter` calls; and when more than `keptMax` are kept, the least
 //     recently used idle one first. Every call still restores the state the
@@ -115,14 +117,16 @@ class EnginePool {
 		memoryMb = 256,
 		idleMs = 120000,
 		keptMax = 8,
-		idleCpuMs = 50,
+		idleCpuShare = 0.2,
+		hotChecks = 3,
 		idleCheckMs = 1000,
-		workerFile = WORKER_FILE
+		workerFile = WORKER_FILE,
+		onEnded = () => {}
 	} = {}) {
 		if (!['shared', 'single-use', 'per-run'].includes(mode)) {
 			throw new Error(`unknown worker mode ${mode}`);
 		}
-		Object.assign(this, {mode, spare, recycleAfter, timeLimitMs, memoryMb, idleMs, keptMax, idleCpuMs, workerFile});
+		Object.assign(this, {mode, spare, recycleAfter, timeLimitMs, memoryMb, idleMs, keptMax, idleCpuShare, hotChecks, workerFile, onEnded});
 		this.nextId = 0;
 		this.queue = [];
 		this.closed = false;
@@ -264,6 +268,7 @@ class EnginePool {
 	rest(entry) {
 		entry.busy = false;
 		entry.usedAt = Date.now();
+		entry.hot = 0;
 		entry.cpu = entry.worker.worker.performance.eventLoopUtilization();
 	}
 
@@ -287,11 +292,12 @@ class EnginePool {
 				return;
 			}
 			this.ended.full += 1;
+			this.onEnded('full', {});
 			this.forget(oldest[0], oldest[1].worker);
 		}
 	}
 
-	/** Ends kept workers idle too long, or using CPU while idle. */
+	/** Ends kept workers idle too long, or that keep using CPU while idle. */
 	checkKept() {
 		const now = Date.now();
 		for (const [key, entry] of this.kept) {
@@ -304,16 +310,18 @@ class EnginePool {
 			}
 			if (now - entry.usedAt > this.idleMs) {
 				this.ended.idle += 1;
+				this.onEnded('idle', {});
 				this.forget(key, entry.worker);
 				continue;
 			}
 			const used = entry.worker.worker.performance.eventLoopUtilization(entry.cpu);
-			if (used.active > this.idleCpuMs) {
-				this.ended.idleCpu += 1;
-				this.forget(key, entry.worker);
-				continue;
-			}
 			entry.cpu = entry.worker.worker.performance.eventLoopUtilization();
+			entry.hot = used.utilization > this.idleCpuShare ? entry.hot + 1 : 0;
+			if (entry.hot >= this.hotChecks) {
+				this.ended.idleCpu += 1;
+				this.onEnded('idleCpu', {busy: Math.round(used.utilization * 100) / 100, sinceCallMs: now - entry.usedAt});
+				this.forget(key, entry.worker);
+			}
 		}
 	}
 

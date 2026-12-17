@@ -134,7 +134,13 @@ function requestProblem(call, body) {
 }
 
 function createEngine(options = {}) {
-	const pool = new EnginePool(options);
+	// Why a kept worker was ended, one line each (nothing about the story or players).
+	const onEnded = (reason, detail) => {
+		if (options.log !== false) {
+			console.log(JSON.stringify({severity: 'INFO', engine: 'per-run', ended: reason, ...detail}));
+		}
+	};
+	const pool = new EnginePool({onEnded, ...options});
 	const pages = new PageCache(options.pageCacheSize || PAGE_CACHE_SIZE);
 
 	async function handle(call, body) {
@@ -190,7 +196,10 @@ function createEngine(options = {}) {
 		// Not /healthz: Cloud Run's front end reserves some paths ending in z and
 		// answers them with 404 itself, before the request reaches the engine.
 		if (req.method === 'GET' && url.pathname === '/health') {
-			return send(200, {ok: true, engineVersion: ENGINE_VERSION, mode: pool.mode, kept: pool.kept ? pool.kept.size : 0});
+			return send(200, {
+				ok: true, engineVersion: ENGINE_VERSION, mode: pool.mode,
+				kept: pool.kept ? pool.kept.size : 0, ended: pool.ended
+			});
 		}
 		if (req.method !== 'POST' || !CALLS.has(call)) {
 			return send(404, {status: 'not_found'});

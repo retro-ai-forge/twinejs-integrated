@@ -127,15 +127,50 @@ test('per-run: a kept worker idle too long is ended, and the run gets a fresh on
 	}
 });
 
-test('per-run: a kept worker that uses CPU while idle is ended at once', async () => {
+test('per-run: a kept worker that keeps using CPU while idle is ended within a few checks', async () => {
 	const pool = new EnginePool({mode: 'per-run', workers: 1, timeLimitMs: 5000, idleCheckMs: 200});
 	try {
 		await played(pool, burning, 'run-aaaa|s1');
 		await played(pool, plain, 'run-bbbb|s1');
-		await new Promise(resolve => setTimeout(resolve, 700));
+		await new Promise(resolve => setTimeout(resolve, 1500));
 		assert.equal(pool.ended.idleCpu, 1);
 		assert.equal(pool.kept.has('run-aaaa|s1'), false);
 		assert.equal(pool.kept.has('run-bbbb|s1'), true, 'a quiet kept worker stays');
+	} finally {
+		await pool.close();
+	}
+});
+
+// Out of its page again, now with an endless loop that never gives the worker back.
+const stuck = buildPage(story({
+	Start: '<<run window.alert.constructor("return setTimeout")()(function () { while (true) {} }, 50)>>Hello.[[On|End]]',
+	End: 'x'
+}));
+
+test('per-run: a kept worker stuck in an endless loop after its call is ended too', async () => {
+	const pool = new EnginePool({mode: 'per-run', workers: 1, timeLimitMs: 5000, idleCheckMs: 200});
+	try {
+		await played(pool, stuck, 'run-aaaa|s1');
+		await new Promise(resolve => setTimeout(resolve, 1500));
+		assert.equal(pool.ended.idleCpu, 1);
+		assert.equal(pool.kept.size, 0);
+		assert.equal((await played(pool, plain, 'run-aaaa|s1')).kept, false);
+	} finally {
+		await pool.close();
+	}
+});
+
+test('per-run: a single spike of activity while idle is housekeeping, not a reason to end', async () => {
+	const pool = new EnginePool({mode: 'per-run', workers: 1, timeLimitMs: 5000, idleCheckMs: 200});
+	try {
+		await played(pool, plain, 'run-aaaa|s1');
+		const entry = pool.kept.get('run-aaaa|s1');
+		// As a check that found the worker busy once, then quiet again.
+		entry.hot = pool.hotChecks - 1;
+		await new Promise(resolve => setTimeout(resolve, 700));
+		assert.equal(pool.ended.idleCpu, 0);
+		assert.equal(pool.kept.get('run-aaaa|s1'), entry);
+		assert.equal(entry.hot, 0);
 	} finally {
 		await pool.close();
 	}
