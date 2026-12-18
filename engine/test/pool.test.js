@@ -1,6 +1,7 @@
 // Calls in worker threads: the three modes, the time limit, a dying worker, and
 // per-run's kept workers.
 
+const path = require('path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {EnginePool} = require('../src/pool');
@@ -13,7 +14,7 @@ const endless = buildPage(story({Start: '<<run while (true) {}>>'}));
 
 for (const mode of ['per-run', 'single-use', 'shared']) {
 	test(`${mode}: calls run in workers, also several at once`, async () => {
-		const pool = new EnginePool({mode, workers: 2, timeLimitMs: 5000});
+		const pool = new EnginePool({mode, workers: 2, cpuLimitMs: 5000});
 		try {
 			const answers = await Promise.all(
 				[1, 2, 3].map(() => pool.run('start', plain, {party: party()}))
@@ -28,7 +29,7 @@ for (const mode of ['per-run', 'single-use', 'shared']) {
 	});
 
 	test(`${mode}: a call over the time limit answers time_limit, and the next call works`, async () => {
-		const pool = new EnginePool({mode, workers: 1, timeLimitMs: 1500});
+		const pool = new EnginePool({mode, workers: 1, cpuLimitMs: 1500});
 		try {
 			const stuck = await pool.run('start', endless, {party: party()});
 			assert.equal(stuck.status, 'time_limit');
@@ -41,7 +42,7 @@ for (const mode of ['per-run', 'single-use', 'shared']) {
 }
 
 test('shared workers are replaced after recycleAfter calls', async () => {
-	const pool = new EnginePool({mode: 'shared', workers: 1, recycleAfter: 2, timeLimitMs: 5000});
+	const pool = new EnginePool({mode: 'shared', workers: 1, recycleAfter: 2, cpuLimitMs: 5000});
 	try {
 		const first = pool.idle[0];
 		await pool.run('start', plain, {party: party()});
@@ -72,7 +73,7 @@ async function played(pool, html, key) {
 }
 
 test('per-run: the calls of one run share a kept worker; other runs and stories get their own', async () => {
-	const pool = new EnginePool({mode: 'per-run', workers: 1, timeLimitMs: 5000});
+	const pool = new EnginePool({mode: 'per-run', workers: 1, cpuLimitMs: 5000});
 	try {
 		assert.equal((await played(pool, plain, 'run-aaaa|s1')).kept, false);
 		const first = pool.kept.get('run-aaaa|s1').worker;
@@ -92,7 +93,7 @@ test('per-run: the calls of one run share a kept worker; other runs and stories 
 });
 
 test('per-run: a call without a run gets a fresh worker, never kept', async () => {
-	const pool = new EnginePool({mode: 'per-run', workers: 1, timeLimitMs: 5000});
+	const pool = new EnginePool({mode: 'per-run', workers: 1, cpuLimitMs: 5000});
 	try {
 		assert.equal((await played(pool, plain, null)).kept, false);
 		assert.equal((await played(pool, plain, null)).kept, false);
@@ -103,7 +104,7 @@ test('per-run: a call without a run gets a fresh worker, never kept', async () =
 });
 
 test('per-run: while the kept worker is busy, a second call of the run gets a fresh one', async () => {
-	const pool = new EnginePool({mode: 'per-run', workers: 2, timeLimitMs: 5000});
+	const pool = new EnginePool({mode: 'per-run', workers: 2, cpuLimitMs: 5000});
 	try {
 		await played(pool, plain, 'run-aaaa|s1');
 		const both = await Promise.all([played(pool, plain, 'run-aaaa|s1'), played(pool, plain, 'run-aaaa|s1')]);
@@ -115,7 +116,7 @@ test('per-run: while the kept worker is busy, a second call of the run gets a fr
 });
 
 test('per-run: a kept worker idle too long is ended, and the run gets a fresh one', async () => {
-	const pool = new EnginePool({mode: 'per-run', workers: 1, timeLimitMs: 5000, idleMs: 200, idleCheckMs: 50});
+	const pool = new EnginePool({mode: 'per-run', workers: 1, cpuLimitMs: 5000, idleMs: 200, idleCheckMs: 50});
 	try {
 		await played(pool, plain, 'run-aaaa|s1');
 		await new Promise(resolve => setTimeout(resolve, 500));
@@ -128,7 +129,7 @@ test('per-run: a kept worker idle too long is ended, and the run gets a fresh on
 });
 
 test('per-run: a kept worker that keeps using CPU while idle is ended within a few checks', async () => {
-	const pool = new EnginePool({mode: 'per-run', workers: 1, timeLimitMs: 5000, idleCheckMs: 200});
+	const pool = new EnginePool({mode: 'per-run', workers: 1, cpuLimitMs: 5000, idleCheckMs: 200});
 	try {
 		await played(pool, burning, 'run-aaaa|s1');
 		await played(pool, plain, 'run-bbbb|s1');
@@ -148,7 +149,7 @@ const stuck = buildPage(story({
 }));
 
 test('per-run: a kept worker stuck in an endless loop after its call is ended too', async () => {
-	const pool = new EnginePool({mode: 'per-run', workers: 1, timeLimitMs: 5000, idleCheckMs: 200});
+	const pool = new EnginePool({mode: 'per-run', workers: 1, cpuLimitMs: 5000, idleCheckMs: 200});
 	try {
 		await played(pool, stuck, 'run-aaaa|s1');
 		await new Promise(resolve => setTimeout(resolve, 1500));
@@ -161,7 +162,7 @@ test('per-run: a kept worker stuck in an endless loop after its call is ended to
 });
 
 test('per-run: a single spike of activity while idle is housekeeping, not a reason to end', async () => {
-	const pool = new EnginePool({mode: 'per-run', workers: 1, timeLimitMs: 5000, idleCheckMs: 200});
+	const pool = new EnginePool({mode: 'per-run', workers: 1, cpuLimitMs: 5000, idleCheckMs: 200});
 	try {
 		await played(pool, plain, 'run-aaaa|s1');
 		const entry = pool.kept.get('run-aaaa|s1');
@@ -177,7 +178,7 @@ test('per-run: a single spike of activity while idle is housekeeping, not a reas
 });
 
 test('per-run: a call over the time limit ends the kept worker', async () => {
-	const pool = new EnginePool({mode: 'per-run', workers: 1, timeLimitMs: 1500});
+	const pool = new EnginePool({mode: 'per-run', workers: 1, cpuLimitMs: 1500});
 	try {
 		await played(pool, plain, 'run-aaaa|s1');
 		const stuck = await pool.run('start', endless, {party: party()}, 'run-aaaa|s1');
@@ -189,8 +190,55 @@ test('per-run: a call over the time limit ends the kept worker', async () => {
 	}
 });
 
+test('the time limit counts the call\'s own CPU time: an endless loop ends long before the wall-time backstop', async () => {
+	const pool = new EnginePool({mode: 'per-run', workers: 1, cpuLimitMs: 500, wallLimitMs: 20000});
+	try {
+		const info = {};
+		const started = Date.now();
+		const stuck = await pool.run('start', endless, {party: party()}, null, info);
+		assert.equal(stuck.status, 'time_limit');
+		assert.match(stuck.message, /over 500 ms of CPU/);
+		assert.ok(Date.now() - started < 5000, `ended after ${Date.now() - started} ms`);
+		assert.ok(info.cpuMs >= 500, `cpuMs ${info.cpuMs}`);
+	} finally {
+		await pool.close();
+	}
+});
+
+test('waiting doesn\'t count against the CPU limit; the wall-time backstop ends a call that waits too long', async () => {
+	const pool = new EnginePool({
+		mode: 'per-run', workers: 1, cpuLimitMs: 200, wallLimitMs: 1500, workerFile: path.join(__dirname, 'sleepy-worker.js')
+	});
+	try {
+		const info = {};
+		const waited = await pool.run('start', '', {sleepMs: 600}, null, info);
+		assert.equal(waited.status, 'ok', waited.message);
+		assert.ok(info.playMs >= 600 && info.cpuMs < 200, `play ${info.playMs} ms, cpu ${info.cpuMs} ms`);
+		const stuck = await pool.run('start', '', {sleepMs: 5000});
+		assert.equal(stuck.status, 'time_limit');
+		assert.match(stuck.message, /^over 1500 ms$/);
+	} finally {
+		await pool.close();
+	}
+});
+
+test('per-run: the CPU limit counts each call on its own, not the kept worker\'s total', async () => {
+	const pool = new EnginePool({mode: 'per-run', workers: 1, cpuLimitMs: 1000});
+	try {
+		let total = 0;
+		for (let i = 0; i < 20; i++) {
+			const info = await played(pool, plain, 'run-aaaa|s1');
+			assert.ok(Number.isFinite(info.cpuMs), `cpuMs ${info.cpuMs}`);
+			total += info.cpuMs;
+		}
+		assert.ok(total > 1000, `the calls used ${total} ms of CPU in all`);
+	} finally {
+		await pool.close();
+	}
+});
+
 test('per-run: at most keptMax workers are kept, the least recently used idle one goes', async () => {
-	const pool = new EnginePool({mode: 'per-run', workers: 1, timeLimitMs: 5000, keptMax: 2});
+	const pool = new EnginePool({mode: 'per-run', workers: 1, cpuLimitMs: 5000, keptMax: 2});
 	try {
 		await played(pool, plain, 'run-aaaa|s1');
 		await played(pool, plain, 'run-bbbb|s1');

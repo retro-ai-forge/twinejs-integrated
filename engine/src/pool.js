@@ -23,7 +23,12 @@
 //     each and are replaced after `recycleAfter` calls (the process grows
 //     slowly, measured 2026-11-19). Kept and tested, unused.
 //
-// A call over the time limit ends its worker: the answer is time_limit. A
+// A call over its time limit ends its worker: the answer is time_limit. The
+// limit counts the worker's own CPU time (`cpuLimitMs`, 3 s, decided
+// 2026-12-18), which a busy instance doesn't stretch: on `engine-live` two
+// calls of a small story took over 2 s of wall time while their instance was
+// busy starting workers, and that limit then counted wall time. A wall-time
+// backstop (`wallLimitMs`, 10 s) ends a call that waits without using CPU. A
 // worker that dies (out of memory, a crash) answers story_error. Each worker is
 // a separate JavaScript world (V8 isolate); the whole process runs under Node's
 // permission model (no child processes, files read only below the engine).
@@ -77,28 +82,64 @@ class EngineWorker {
 		}
 	}
 
-	async run(id, call, html, request, timeLimitMs, onStart = () => {}) {
+	/**
+	 * Plays a call within `limits`: `cpuMs` of the worker's own CPU time,
+	 * checked every `checkMs`, and `wallMs` in all. Leaves the CPU time the
+	 * call used in `cpuMs`.
+	 */
+	async run(id, call, html, request, limits, onStart = () => {}) {
 		if (!(await this.ready) || this.dead) {
 			return {status: 'story_error', engineVersion: ENGINE_VERSION, message: 'the engine worker did not start'};
 		}
 		this.calls += 1;
+		this.cpuMs = null;
+		const before = await this.cpuTime();
 		onStart();
 		return new Promise(resolve => {
-			const timer = setTimeout(() => {
-				finish({status: 'time_limit', engineVersion: ENGINE_VERSION, message: `over ${timeLimitMs} ms`});
+			// This call's own flag: a check still on its way when the call ends
+			// must not end the next call of a kept worker.
+			let settled = false;
+			let seen = 0;
+			const over = message => {
+				finish({status: 'time_limit', engineVersion: ENGINE_VERSION, message});
 				this.end();
-			}, timeLimitMs);
-			const finish = answer => {
-				if (!this.pending) {
+			};
+			const wall = setTimeout(() => over(`over ${limits.wallMs} ms`), limits.wallMs);
+			const check = setInterval(async () => {
+				const now = await this.cpuTime();
+				if (settled || now === null || before === null) {
 					return;
 				}
+				seen = now - before;
+				if (seen > limits.cpuMs) {
+					over(`over ${limits.cpuMs} ms of CPU`);
+				}
+			}, limits.checkMs);
+			const finish = async answer => {
+				if (settled) {
+					return;
+				}
+				settled = true;
 				this.pending = null;
-				clearTimeout(timer);
+				clearTimeout(wall);
+				clearInterval(check);
+				const after = await this.cpuTime();
+				this.cpuMs = Math.round(after !== null && before !== null ? after - before : seen);
 				resolve(answer);
 			};
 			this.pending = {id, finish};
 			this.worker.postMessage({id, call, html, request});
 		});
+	}
+
+	/** The worker's own CPU time so far, in ms; null once it has ended. */
+	async cpuTime() {
+		try {
+			const {user, system} = await this.worker.cpuUsage();
+			return (user + system) / 1000;
+		} catch {
+			return null;
+		}
 	}
 
 	end() {
@@ -113,7 +154,9 @@ class EnginePool {
 		workers = Math.max(1, (os.availableParallelism ? os.availableParallelism() : os.cpus().length)),
 		spare = 1,
 		recycleAfter = 300,
-		timeLimitMs = 2000,
+		cpuLimitMs = 3000,
+		wallLimitMs = 10000,
+		cpuCheckMs = 100,
 		memoryMb = 256,
 		idleMs = 120000,
 		keptMax = 8,
@@ -126,7 +169,12 @@ class EnginePool {
 		if (!['shared', 'single-use', 'per-run'].includes(mode)) {
 			throw new Error(`unknown worker mode ${mode}`);
 		}
-		Object.assign(this, {mode, spare, recycleAfter, timeLimitMs, memoryMb, idleMs, keptMax, idleCpuShare, hotChecks, workerFile, onEnded});
+		// The time limit reads a worker's own CPU time (Node 22.19 or newer).
+		if (typeof Worker.prototype.cpuUsage !== 'function') {
+			throw new Error('the engine needs worker.cpuUsage() (Node 22.19 or newer) for its time limit');
+		}
+		this.limits = {cpuMs: cpuLimitMs, wallMs: wallLimitMs, checkMs: cpuCheckMs};
+		Object.assign(this, {mode, spare, recycleAfter, memoryMb, idleMs, keptMax, idleCpuShare, hotChecks, workerFile, onEnded});
 		this.nextId = 0;
 		this.queue = [];
 		this.closed = false;
@@ -153,7 +201,8 @@ class EnginePool {
 	/**
 	 * Plays a call. `key` names the run's worker (per-run only; null for none).
 	 * `info`, when given, is filled in: `kept` (a kept worker played it), `waitMs`
-	 * (queued and waiting for the worker to be ready), `playMs` (the call itself).
+	 * (queued and waiting for the worker to be ready), `playMs` (the call
+	 * itself), `cpuMs` (the CPU time it used: what the time limit counts).
 	 */
 	run(call, html, request, key = null, info = null) {
 		if (this.closed) {
@@ -176,12 +225,14 @@ class EnginePool {
 			this.nextId += 1;
 			let startedAt = Date.now();
 			worker
-				.run(this.nextId, job.call, job.html, job.request, this.timeLimitMs, () => {
+				.run(this.nextId, job.call, job.html, job.request, this.limits, () => {
 					startedAt = Date.now();
 				})
 				.then(answer => {
 					if (job.info) {
-						Object.assign(job.info, {kept: job.reused === true, waitMs: startedAt - job.queuedAt, playMs: Date.now() - startedAt});
+						Object.assign(job.info, {
+							kept: job.reused === true, waitMs: startedAt - job.queuedAt, playMs: Date.now() - startedAt, cpuMs: worker.cpuMs
+						});
 					}
 					job.resolve(answer);
 					this.giveBack(worker, job, answer);

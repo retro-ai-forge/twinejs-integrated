@@ -10,7 +10,9 @@
 //                   single-use (a fresh worker per call, 2026-12-06 to 12-17)
 //                   or shared (no longer deployed, since 2026-12-06)
 //   WORKERS         calls at once (default: one per CPU)
-//   TIME_LIMIT_MS   2000 per call
+//   CPU_LIMIT_MS    3000: the CPU time a call may use (the worker's own, which
+//                   a busy instance doesn't stretch; decided 2026-12-18)
+//   WALL_LIMIT_MS   10000: the time a call may take in all (the backstop)
 //   MEMORY_MB       256 per worker
 //   KEPT_MAX        8 kept workers at most (per-run; about 60 MB each when idle)
 //   IDLE_MS         120000: a kept worker idle this long is ended (per-run)
@@ -174,11 +176,12 @@ function createEngine(options = {}) {
 		const answer = await pool.run(call, page, request, key, info);
 		// One line per call for Cloud Run's logs: nothing about the story or the
 		// players. `wait`: queued and waiting for the worker to be ready; `play`:
-		// the call itself (what the time limit counts); `worker`: kept or fresh.
+		// the call itself; `cpu`: the CPU time it used (what the time limit
+		// counts); `worker`: kept or fresh.
 		if (options.log !== false) {
 			console.log(JSON.stringify({
 				severity: 'INFO', engine: pool.mode, call, status: answer.status, ms: Date.now() - started,
-				wait: info.waitMs, play: info.playMs, worker: info.kept ? 'kept' : 'fresh'
+				wait: info.waitMs, play: info.playMs, cpu: info.cpuMs, worker: info.kept ? 'kept' : 'fresh'
 			}));
 		}
 		return {code: 200, answer};
@@ -256,7 +259,8 @@ if (require.main === module) {
 	const engine = createEngine({
 		mode: process.env.WORKER_MODE || 'per-run',
 		workers: process.env.WORKERS ? Number(process.env.WORKERS) : undefined,
-		timeLimitMs: Number(process.env.TIME_LIMIT_MS || 2000),
+		cpuLimitMs: Number(process.env.CPU_LIMIT_MS || 3000),
+		wallLimitMs: Number(process.env.WALL_LIMIT_MS || 10000),
 		memoryMb: Number(process.env.MEMORY_MB || 256),
 		keptMax: Number(process.env.KEPT_MAX || 8),
 		idleMs: Number(process.env.IDLE_MS || 120000)
