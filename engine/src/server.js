@@ -14,8 +14,13 @@
 //                   a busy instance doesn't stretch; decided 2026-12-18)
 //   WALL_LIMIT_MS   10000: the time a call may take in all (the backstop)
 //   MEMORY_MB       256 per worker
-//   KEPT_MAX        8 kept workers at most (per-run; about 60 MB each when idle)
+//   KEPT_MAX        8 kept workers at most (per-run; about 70 MB each when idle,
+//                   about 100 MB for a story at the 512 KB limit)
 //   IDLE_MS         120000: a kept worker idle this long is ended (per-run)
+//   MEMORY_GUARD_MB 1400: over this in all (the process, every worker), idle
+//                   kept workers are ended, the least recently used first
+//                   (per-run; about 70% of a 2 GiB instance, leaving room for
+//                   four calls at once starting fresh workers)
 
 const http = require('http');
 const {buildPage} = require('./page');
@@ -263,7 +268,8 @@ if (require.main === module) {
 		wallLimitMs: Number(process.env.WALL_LIMIT_MS || 10000),
 		memoryMb: Number(process.env.MEMORY_MB || 256),
 		keptMax: Number(process.env.KEPT_MAX || 8),
-		idleMs: Number(process.env.IDLE_MS || 120000)
+		idleMs: Number(process.env.IDLE_MS || 120000),
+		memoryGuardMb: Number(process.env.MEMORY_GUARD_MB || 1400)
 	});
 	const port = Number(process.env.PORT || 8080);
 	engine.server.listen(port, () => {

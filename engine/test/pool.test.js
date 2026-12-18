@@ -250,3 +250,69 @@ test('per-run: at most keptMax workers are kept, the least recently used idle on
 		await pool.close();
 	}
 });
+
+// The process's memory as the guard reads it is made up here: a real instance
+// gets there with stories near the 512 KB limit (about 100 MB per kept worker).
+async function freed(pool) {
+	for (let i = 0; i < 100 && pool.freeing; i++) {
+		await new Promise(resolve => setTimeout(resolve, 20));
+	}
+	assert.equal(pool.freeing, false, 'the ended worker exited');
+}
+
+test('per-run: over the memory guard, the least recently used idle kept worker goes', async () => {
+	let rss = 300;
+	const pool = new EnginePool({
+		// Only a call's end runs the guard here, not the checks every second.
+		mode: 'per-run', workers: 1, cpuLimitMs: 5000, memoryGuardMb: 500, rssMb: () => rss, idleCheckMs: 60000,
+		// Ending one worker brings the process back under the guard.
+		onEnded: reason => {
+			if (reason === 'memory') {
+				rss = 400;
+			}
+		}
+	});
+	try {
+		await played(pool, plain, 'run-aaaa|s1');
+		await played(pool, plain, 'run-bbbb|s1');
+		await played(pool, plain, 'run-cccc|s1');
+		assert.equal(pool.ended.memory, 0);
+		rss = 600;
+		await played(pool, plain, 'run-aaaa|s1');
+		await freed(pool);
+		assert.deepEqual([...pool.kept.keys()].sort(), ['run-aaaa|s1', 'run-cccc|s1']);
+		assert.equal(pool.ended.memory, 1);
+		// The run whose worker went plays on with a fresh one.
+		const info = await played(pool, plain, 'run-bbbb|s1');
+		assert.equal(info.kept, false);
+	} finally {
+		await pool.close();
+	}
+});
+
+test('per-run: while still over the memory guard, idle kept workers go one at a time', async () => {
+	let rss = 300;
+	const pool = new EnginePool({
+		mode: 'per-run', workers: 1, cpuLimitMs: 5000, memoryGuardMb: 500, rssMb: () => rss, idleCheckMs: 60000
+	});
+	try {
+		await played(pool, plain, 'run-aaaa|s1');
+		await played(pool, plain, 'run-bbbb|s1');
+		await played(pool, plain, 'run-cccc|s1');
+		rss = 600;
+		await played(pool, plain, 'run-aaaa|s1');
+		// One ended so far: the next waits until its thread has exited.
+		assert.equal(pool.ended.memory, 1);
+		assert.equal(pool.freeing, true);
+		assert.deepEqual([...pool.kept.keys()].sort(), ['run-aaaa|s1', 'run-cccc|s1']);
+		// Still over once it has: the next least recently used goes, and so on.
+		for (let i = 0; i < 100 && pool.kept.size > 0; i++) {
+			await new Promise(resolve => setTimeout(resolve, 20));
+		}
+		await freed(pool);
+		assert.equal(pool.kept.size, 0);
+		assert.equal(pool.ended.memory, 3);
+	} finally {
+		await pool.close();
+	}
+});

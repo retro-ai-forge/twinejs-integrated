@@ -119,7 +119,7 @@ test('malformed requests are refused before any story runs', async () => {
 			assert.match(answer.message, message);
 		}
 		const health = await (await fetch(`${base}/health`)).json();
-		assert.deepEqual(health, {ok: true, engineVersion: ENGINE_VERSION, mode: 'shared', kept: 0, ended: {idle: 0, idleCpu: 0, full: 0}});
+		assert.deepEqual(health, {ok: true, engineVersion: ENGINE_VERSION, mode: 'shared', kept: 0, ended: {idle: 0, idleCpu: 0, full: 0, memory: 0}});
 		assert.equal((await fetch(`${base}/other`, {method: 'POST'})).status, 404);
 	} finally {
 		await engine.close();
