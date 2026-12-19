@@ -159,8 +159,15 @@ describe('Play on server', () => {
 		});
 	}
 
+	// In its 7 days of grace unless told otherwise: its author may play it.
 	const submission = (story: {id: string}, more: object) => ({
-		'/submission': {owner: '5Owner', storyId: story.id, ...more}
+		'/submission': {
+			owner: '5Owner',
+			storyId: story.id,
+			graceOver: false,
+			mayTest: true,
+			...more
+		}
 	});
 
 	beforeEach(() => {
@@ -193,10 +200,52 @@ describe('Play on server', () => {
 		expect(screen.queryByRole('link')).toBeNull();
 	});
 
+	it('after the 7 days of grace is for the reviewers only', async () => {
+		const story = fakeStory();
+
+		answers(
+			submission(story, {
+				submitted: true,
+				hasTestParty: true,
+				graceOver: true,
+				mayTest: false
+			})
+		);
+		render(<SubmitReviewBanner story={story} />);
+		expect(
+			await screen.findByText(
+				'The 7 days of grace are over: only the reviewers play it on the server now'
+			)
+		).toBeInTheDocument();
+		expect(screen.queryByRole('link')).toBeNull();
+	});
+
+	it('after the 7 days a reviewer who wrote it adds a party with Save review', async () => {
+		const story = fakeStory();
+
+		answers(
+			submission(story, {
+				submitted: true,
+				hasTestParty: false,
+				graceOver: true,
+				mayTest: true
+			})
+		);
+		render(<SubmitReviewBanner story={story} />);
+		expect(
+			await screen.findByText(
+				'No test party: add a TestCharacters scene with Save review to play it on the server'
+			)
+		).toBeInTheDocument();
+		expect(screen.queryByRole('link')).toBeNull();
+	});
+
 	it('is not offered for a story that waits for nothing', async () => {
 		const story = fakeStory();
 
-		answers(submission(story, {submitted: false, hasTestParty: false}));
+		answers(
+			submission(story, {submitted: false, hasTestParty: false, mayTest: false})
+		);
 		render(<SubmitReviewBanner story={story} />);
 		await act(async () => {});
 		expect(screen.queryByRole('link')).toBeNull();

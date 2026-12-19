@@ -1,9 +1,5 @@
 import {ReviewStory} from '../../../store/persistence/cloud-sync/cloud-api';
-import {
-	reviewCopyStory,
-	TEST_CHARACTERS_PASSAGE,
-	testCharactersText
-} from '../review-copy-story';
+import {reviewCopyStory, TEST_CHARACTERS_PASSAGE} from '../review-copy-story';
 
 function passage(id: string, name: string, text: string) {
 	return {
@@ -68,82 +64,53 @@ describe('reviewCopyStory', () => {
 		expect(story.storyFormatVersion).toBe('2.37.3');
 	});
 
-	it('puts the stored test party back as a TestCharacters scene', () => {
-		const party = [
-			{firstName: 'Grimjaw', lastName: 'Ironfoot', might: 18},
-			{firstName: 'Elara', lastName: 'Moonwhisper', might: 6}
-		];
+	it('puts the stored TestCharacters scene back as it was written', () => {
+		// Its writer's own line breaks and order, only the values they wrote,
+		// and where they had it, Tall.
+		const text = [
+			'[',
+			'  {"firstName": "Grimjaw", "lastName": "Ironfoot", "race": "dwarf",',
+			'   "might": 18, "agility": 9},',
+			'  {"firstName": "Elara", "lastName": "Moonwhisper", "race": "elf",',
+			'   "might": 6, "agility": 15}',
+			']'
+		].join('\n');
 		const story = reviewCopyStory(
-			{...submission, testCharacters: party},
+			{
+				...submission,
+				testCharactersScene: {
+					text,
+					tags: ['party'],
+					left: 25,
+					top: 475,
+					width: 100,
+					height: 200
+				}
+			},
 			'local-1',
 			[]
 		);
 		const scene = story.passages.find(
 			p => p.name === TEST_CHARACTERS_PASSAGE
-		);
+		)!;
 
-		expect(scene?.story).toBe('local-1');
-		expect(scene?.text).toBe(testCharactersText(party));
-		expect(JSON.parse(scene!.text)).toEqual(party);
-		expect(scene!.text.split('\n')).toHaveLength(4);
+		expect(scene.text).toBe(text);
+		expect(scene.tags).toEqual(['party']);
+		expect([scene.left, scene.top, scene.width, scene.height]).toEqual([
+			25, 475, 100, 200
+		]);
+		expect(scene.story).toBe('local-1');
 		expect(new Set(story.passages.map(p => p.id)).size).toBe(3);
 	});
 
-	describe('where the rebuilt TestCharacters scene goes', () => {
-		const party = [{firstName: 'Grimjaw', lastName: 'Ironfoot', might: 18}];
-		const tall = (id: string, name: string, left: number, top: number) => ({
-			...passage(id, name, ''),
-			left,
-			top,
-			height: 200
-		});
-
-		function box(passages: ReviewStory['passages']) {
+	it('adds no TestCharacters scene when the submission has none stored', () => {
+		// A story is valid without one; the copy never makes one up.
+		for (const testCharactersScene of [undefined, null]) {
 			const story = reviewCopyStory(
-				{...submission, passages, testCharacters: party},
+				{...submission, testCharactersScene},
 				'l',
 				[]
 			);
-			const scene = story.passages.find(
-				p => p.name === TEST_CHARACTERS_PASSAGE
-			)!;
-
-			return [scene.left, scene.top, scene.width, scene.height];
-		}
-
-		it('is Tall, one grid step under LastResort, as the starter template has it', () => {
-			expect(
-				box([
-					tall('p1', 'StoryInit', 25, 25),
-					tall('p2', 'LastResort', 25, 250),
-					tall('p3', 'Retreat', 25, 700),
-					{...passage('p4', 'Start', ''), left: 250, top: 100}
-				])
-			).toEqual([25, 475, 100, 200]);
-			// Under a small LastResort, one step below its bottom edge.
-			expect(
-				box([{...passage('p3', 'LastResort', ''), left: 25, top: 275}])
-			).toEqual([25, 400, 100, 200]);
-		});
-
-		it('goes right of the scenes, at the top, when that place is taken', () => {
-			expect(
-				box([
-					tall('p1', 'StoryInit', 25, 50),
-					tall('p3', 'LastResort', 25, 475),
-					{...passage('p4', 'Start', ''), left: 75, top: 800}
-				])
-			).toEqual([225, 50, 100, 200]);
-		});
-
-		it('goes right of the scenes in a story without LastResort', () => {
-			expect(box(submission.passages)).toEqual([150, 0, 100, 200]);
-		});
-	});
-
-	it('adds no TestCharacters scene without a stored party', () => {
-		for (const testCharacters of [undefined, null, []]) {
-			const story = reviewCopyStory({...submission, testCharacters}, 'l', []);
 
 			expect(story.passages.map(p => p.name)).toEqual(['StoryInit', 'Start']);
 		}

@@ -73,14 +73,21 @@ export interface Submission {
 	owner: string;
 	storyId: string;
 	submitted: boolean;
+	/** A TestCharacters scene is stored with it, and so its checked party. */
 	hasTestParty: boolean;
+	/** Its 7 days of grace are over: the author can no longer change it. */
+	graceOver: boolean;
+	/** The caller may play it on the server: its author in the 7 days, or a reviewer. */
+	mayTest: boolean;
 }
 
 /**
  * While the story waits for review: a test run of the submitted copy on the
  * server, in a new tab (the app's tale page, /tale/test/{owner}/{storyId}),
- * played by its test party as players would get it. Without a test party
- * there is none, and the bar says how to add one.
+ * played by its test party as players would get it. Its author plays it only
+ * in the 7 days of grace, while they may still change it; after them only the
+ * reviewers do. Without a test party there is none, and the bar says how to
+ * add one.
  */
 export const PlayOnServer: React.FC<{submission: Submission | null}> = ({
 	submission
@@ -89,10 +96,20 @@ export const PlayOnServer: React.FC<{submission: Submission | null}> = ({
 		return null;
 	}
 
+	if (!submission.mayTest) {
+		return (
+			<span className="submit-review-format-note">
+				The 7 days of grace are over: only the reviewers play it on the server now
+			</span>
+		);
+	}
+
 	if (!submission.hasTestParty) {
 		return (
 			<span className="submit-review-format-note">
-				Add a TestCharacters scene and resubmit to play it on the server
+				{submission.graceOver
+					? 'No test party: add a TestCharacters scene with Save review to play it on the server'
+					: 'Add a TestCharacters scene and resubmit to play it on the server'}
 			</span>
 		);
 	}
@@ -412,7 +429,14 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 			.then(res => (res.ok ? res.json() : null))
 			.then(data => {
 				if (!cancelled && data && typeof data.owner === 'string') {
-					setSubmission(data);
+					setSubmission({
+						owner: data.owner,
+						storyId: story.id,
+						submitted: data.submitted === true,
+						hasTestParty: data.hasTestParty === true,
+						graceOver: data.graceOver === true,
+						mayTest: data.mayTest === true
+					});
 				}
 			})
 			.catch(() => {});
@@ -514,11 +538,14 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 				const warnings: string[] = data.warnings || [];
 
 				if (typeof data.owner === 'string') {
+					// A submit starts the 7 days of grace again: its author may play it.
 					setSubmission({
 						owner: data.owner,
 						storyId: story.id,
 						submitted: true,
-						hasTestParty: data.hasTestParty === true
+						hasTestParty: data.hasTestParty === true,
+						graceOver: false,
+						mayTest: true
 					});
 				}
 

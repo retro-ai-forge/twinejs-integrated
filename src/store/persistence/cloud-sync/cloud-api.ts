@@ -134,11 +134,24 @@ export async function cloudDeleteStory(
 }
 
 /**
- * A submission as the review endpoint sends it: the story, plus its test party
- * (stored apart from the scenes on submit, null when it has none).
+ * A submission's TestCharacters scene as its writer (or the last Save review)
+ * left it: stored apart from the scenes, beside the checked test party.
+ */
+export interface StoredTestCharactersScene {
+	text: string;
+	tags: string[];
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+}
+
+/**
+ * A submission as the review endpoint sends it: the story, plus its
+ * TestCharacters scene as written (null when it has none).
  */
 export interface ReviewStory extends CloudStoryFull {
-	testCharacters?: Record<string, unknown>[] | null;
+	testCharactersScene?: StoredTestCharactersScene | null;
 	/**
 	 * Today's story check on the submission, which was stored as submitted -
 	 * possibly before a rule existed. Empty when it passes.

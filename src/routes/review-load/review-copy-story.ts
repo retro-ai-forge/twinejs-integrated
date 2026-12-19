@@ -2,7 +2,8 @@ import {v4 as uuid} from '@lukeed/uuid';
 import {Passage, Story} from '../../store/stories/stories.types';
 import {
 	cloudStoryToLocal,
-	ReviewStory
+	ReviewStory,
+	StoredTestCharactersScene
 } from '../../store/persistence/cloud-sync/cloud-api';
 import {platformStoryFormat} from '../../store/story-formats/defaults';
 import {unusedName} from '../../util/unused-name';
@@ -10,67 +11,48 @@ import {TEST_CHARACTERS_PASSAGE} from '../../util/wudlands-runtime';
 
 export {TEST_CHARACTERS_PASSAGE};
 
-/**
- * The stored test party as the TestCharacters scene's text: a JSON list, one
- * character per line.
- */
-export function testCharactersText(party: Record<string, unknown>[]): string {
-	return `[\n${party.map(c => `  ${JSON.stringify(c)}`).join(',\n')}\n]`;
-}
-
-type Box = Pick<Passage, 'left' | 'top' | 'width' | 'height'>;
-
-/** The editor's Tall size (the passage toolbar's Size menu) and its grid step. */
-const TALL = {width: 100, height: 200};
-const GRID_STEP = 25;
-
-/** The platform's scene a run goes to when the engine fails (the story check's name). */
-const LAST_RESORT_PASSAGE = 'LastResort';
-
-function overlaps(a: Box, b: Box): boolean {
-	return (
-		a.left < b.left + b.width &&
-		b.left < a.left + a.width &&
-		a.top < b.top + b.height &&
-		b.top < a.top + a.height
-	);
+function finite(value: unknown, fallback: number): number {
+	return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
 /**
- * Where a TestCharacters scene put back from the stored party goes. Submit
- * keeps only the party, not the scene, so a copy can't know where its author
- * had it: Tall, one grid step under LastResort, as the starter template has
- * the platform's scenes down the left side (StoryInit, LastResort,
- * TestCharacters, then Retreat, which may lead on to more scenes). Right of
- * all the scenes, at the top, when another scene is in the way there or the
- * story has no LastResort.
+ * The submission's TestCharacters scene as a passage of the copy, just as its
+ * writer (or the last Save review) left it - text, tags, place and size - kept
+ * with the submission beside the checked party. None when none is stored: a
+ * story is valid without one, and the copy never adds one.
  */
-export function testCharactersBox(passages: Box[], lastResort?: Box): Box {
-	if (lastResort) {
-		const under = {
-			left: lastResort.left,
-			top: lastResort.top + lastResort.height + GRID_STEP,
-			...TALL
-		};
-
-		if (!passages.some(p => overlaps(p, under))) {
-			return under;
-		}
+function testCharactersPassage(
+	scene: StoredTestCharactersScene | null | undefined,
+	localId: string
+): Passage | null {
+	if (!scene || typeof scene.text !== 'string') {
+		return null;
 	}
 
-	const right = Math.max(0, ...passages.map(p => p.left + p.width));
-	const top = passages.length ? Math.min(...passages.map(p => p.top)) : 0;
-
-	return {left: right + 50, top, ...TALL};
+	return {
+		id: uuid(),
+		story: localId,
+		name: TEST_CHARACTERS_PASSAGE,
+		text: scene.text,
+		tags: Array.isArray(scene.tags)
+			? scene.tags.filter((tag): tag is string => typeof tag === 'string')
+			: [],
+		left: finite(scene.left, 0),
+		top: finite(scene.top, 0),
+		width: finite(scene.width, 100),
+		height: finite(scene.height, 100),
+		highlighted: false,
+		selected: false
+	};
 }
 
 /**
  * A submission as a new local story: its own id, fresh passage ids (the
  * browser stores passages under their ids, so a reviewer who is also the
  * author keeps their working copy intact) and a "Review:" name. It always uses
- * the platform's SugarCube, whatever format the submission names. The test
- * party, stored apart from the scenes on submit, comes back as a
- * TestCharacters scene, so Test can use it and Save review stores it again.
+ * the platform's SugarCube, whatever format the submission names. Its
+ * TestCharacters scene, stored apart from the scenes, comes back as it was
+ * written, so Test can use it and Save review stores it again.
  */
 export function reviewCopyStory(
 	cloud: ReviewStory,
@@ -84,26 +66,10 @@ export function reviewCopyStory(
 		id: passageIds.get(passage.id)!,
 		story: localId
 	}));
-	const party = cloud.testCharacters;
+	const scene = testCharactersPassage(cloud.testCharactersScene, localId);
 
-	if (
-		Array.isArray(party) &&
-		party.length > 0 &&
-		!passages.some(p => p.name === TEST_CHARACTERS_PASSAGE)
-	) {
-		passages.push({
-			id: uuid(),
-			story: localId,
-			name: TEST_CHARACTERS_PASSAGE,
-			text: testCharactersText(party),
-			tags: [],
-			...testCharactersBox(
-				passages,
-				passages.find(p => p.name === LAST_RESORT_PASSAGE)
-			),
-			highlighted: false,
-			selected: false
-		});
+	if (scene && !passages.some(p => p.name === TEST_CHARACTERS_PASSAGE)) {
+		passages.push(scene);
 	}
 
 	return {
