@@ -93,7 +93,7 @@ A reviewer opens a submission from the review page (`/twine/#/review/{owner}/{st
 - a new story id and new scene ids, so an author reviewing their own story keeps their working copy; the name gets "Review:" in front
 - the built-in SugarCube, whatever the submission names, and the author's frozen `review`-stage images
 - never synced to the cloud and never submitted; the review bar offers **Save review** instead of Submit
-- the stored test party comes back as a `TestCharacters` scene, so Save review stores it again
+- the stored test party comes back as a `TestCharacters` scene, so Save review stores it again. Submit keeps only the party, not where the scene stood, so the copy puts it Tall one grid step under `LastResort`, as the app's starter template has it, or right of all scenes when that place is taken
 - **today's check:** the answer carries `checkProblems`. A submission was stored as it was submitted, possibly before a rule existed, so its code may be anything. While there are problems, Test, Run here, Play and Publish to File refuse the copy (`refuseUncheckedReviewCopy` in `src/store/use-publishing.ts`), and the review bar lists them, until a Save review passes the check on the server. A copy without a check result (opened before this existed) counts as unchecked. Proof still works.
 
 ### Cloud sync

@@ -18,6 +18,52 @@ export function testCharactersText(party: Record<string, unknown>[]): string {
 	return `[\n${party.map(c => `  ${JSON.stringify(c)}`).join(',\n')}\n]`;
 }
 
+type Box = Pick<Passage, 'left' | 'top' | 'width' | 'height'>;
+
+/** The editor's Tall size (the passage toolbar's Size menu) and its grid step. */
+const TALL = {width: 100, height: 200};
+const GRID_STEP = 25;
+
+/** The platform's scene a run goes to when the engine fails (the story check's name). */
+const LAST_RESORT_PASSAGE = 'LastResort';
+
+function overlaps(a: Box, b: Box): boolean {
+	return (
+		a.left < b.left + b.width &&
+		b.left < a.left + a.width &&
+		a.top < b.top + b.height &&
+		b.top < a.top + a.height
+	);
+}
+
+/**
+ * Where a TestCharacters scene put back from the stored party goes. Submit
+ * keeps only the party, not the scene, so a copy can't know where its author
+ * had it: Tall, one grid step under LastResort, as the starter template has
+ * the platform's scenes down the left side (StoryInit, LastResort,
+ * TestCharacters, then Retreat, which may lead on to more scenes). Right of
+ * all the scenes, at the top, when another scene is in the way there or the
+ * story has no LastResort.
+ */
+export function testCharactersBox(passages: Box[], lastResort?: Box): Box {
+	if (lastResort) {
+		const under = {
+			left: lastResort.left,
+			top: lastResort.top + lastResort.height + GRID_STEP,
+			...TALL
+		};
+
+		if (!passages.some(p => overlaps(p, under))) {
+			return under;
+		}
+	}
+
+	const right = Math.max(0, ...passages.map(p => p.left + p.width));
+	const top = passages.length ? Math.min(...passages.map(p => p.top)) : 0;
+
+	return {left: right + 50, top, ...TALL};
+}
+
 /**
  * A submission as a new local story: its own id, fresh passage ids (the
  * browser stores passages under their ids, so a reviewer who is also the
@@ -45,19 +91,16 @@ export function reviewCopyStory(
 		party.length > 0 &&
 		!passages.some(p => p.name === TEST_CHARACTERS_PASSAGE)
 	) {
-		const right = Math.max(0, ...passages.map(p => p.left + p.width));
-		const top = passages.length ? Math.min(...passages.map(p => p.top)) : 0;
-
 		passages.push({
 			id: uuid(),
 			story: localId,
 			name: TEST_CHARACTERS_PASSAGE,
 			text: testCharactersText(party),
 			tags: [],
-			left: right + 50,
-			top,
-			width: 100,
-			height: 100,
+			...testCharactersBox(
+				passages,
+				passages.find(p => p.name === LAST_RESORT_PASSAGE)
+			),
 			highlighted: false,
 			selected: false
 		});

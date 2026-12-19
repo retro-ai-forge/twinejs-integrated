@@ -89,6 +89,58 @@ describe('reviewCopyStory', () => {
 		expect(new Set(story.passages.map(p => p.id)).size).toBe(3);
 	});
 
+	describe('where the rebuilt TestCharacters scene goes', () => {
+		const party = [{firstName: 'Grimjaw', lastName: 'Ironfoot', might: 18}];
+		const tall = (id: string, name: string, left: number, top: number) => ({
+			...passage(id, name, ''),
+			left,
+			top,
+			height: 200
+		});
+
+		function box(passages: ReviewStory['passages']) {
+			const story = reviewCopyStory(
+				{...submission, passages, testCharacters: party},
+				'l',
+				[]
+			);
+			const scene = story.passages.find(
+				p => p.name === TEST_CHARACTERS_PASSAGE
+			)!;
+
+			return [scene.left, scene.top, scene.width, scene.height];
+		}
+
+		it('is Tall, one grid step under LastResort, as the starter template has it', () => {
+			expect(
+				box([
+					tall('p1', 'StoryInit', 25, 25),
+					tall('p2', 'LastResort', 25, 250),
+					tall('p3', 'Retreat', 25, 700),
+					{...passage('p4', 'Start', ''), left: 250, top: 100}
+				])
+			).toEqual([25, 475, 100, 200]);
+			// Under a small LastResort, one step below its bottom edge.
+			expect(
+				box([{...passage('p3', 'LastResort', ''), left: 25, top: 275}])
+			).toEqual([25, 400, 100, 200]);
+		});
+
+		it('goes right of the scenes, at the top, when that place is taken', () => {
+			expect(
+				box([
+					tall('p1', 'StoryInit', 25, 50),
+					tall('p3', 'LastResort', 25, 475),
+					{...passage('p4', 'Start', ''), left: 75, top: 800}
+				])
+			).toEqual([225, 50, 100, 200]);
+		});
+
+		it('goes right of the scenes in a story without LastResort', () => {
+			expect(box(submission.passages)).toEqual([150, 0, 100, 200]);
+		});
+	});
+
 	it('adds no TestCharacters scene without a stored party', () => {
 		for (const testCharacters of [undefined, null, []]) {
 			const story = reviewCopyStory({...submission, testCharacters}, 'l', []);
