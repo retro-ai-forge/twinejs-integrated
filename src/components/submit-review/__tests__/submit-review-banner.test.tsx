@@ -144,3 +144,83 @@ describe('a step check in the bar', () => {
 		expect(screen.queryByRole('button', {name: 'Details'})).toBeNull();
 	});
 });
+
+describe('Play on server', () => {
+	// Each request answered by how its address ends (no answer: 404).
+	function answers(byEnd: Record<string, object>) {
+		(global as any).fetch = jest.fn((url: string) => {
+			const found = Object.entries(byEnd).find(([end]) => url.endsWith(end));
+
+			return Promise.resolve({
+				ok: !!found,
+				status: found ? 200 : 404,
+				json: () => Promise.resolve(found ? found[1] : {})
+			});
+		});
+	}
+
+	const submission = (story: {id: string}, more: object) => ({
+		'/submission': {owner: '5Owner', storyId: story.id, ...more}
+	});
+
+	beforeEach(() => {
+		saveMock.mockResolvedValue({ok: true, storyId: 'x', sizeBytes: 1});
+	});
+
+	it('is offered in a new tab while the story waits for review with a test party', async () => {
+		const story = fakeStory();
+
+		answers(submission(story, {submitted: true, hasTestParty: true}));
+		render(<SubmitReviewBanner story={story} />);
+
+		const link = await screen.findByRole('link', {name: 'Play on server ↗'});
+
+		expect(link).toHaveAttribute('href', `/tale/test/5Owner/${encodeURIComponent(story.id)}`);
+		expect(link).toHaveAttribute('target', '_blank');
+		expect((global as any).fetch.mock.calls[0][0]).toBe(
+			`/api/auth/me/twine-stories/${encodeURIComponent(story.id)}/submission`
+		);
+	});
+
+	it('says how to get one when the submission has no test party', async () => {
+		const story = fakeStory();
+
+		answers(submission(story, {submitted: true, hasTestParty: false}));
+		render(<SubmitReviewBanner story={story} />);
+		expect(
+			await screen.findByText('Add a TestCharacters scene and resubmit to play it on the server')
+		).toBeInTheDocument();
+		expect(screen.queryByRole('link')).toBeNull();
+	});
+
+	it('is not offered for a story that waits for nothing', async () => {
+		const story = fakeStory();
+
+		answers(submission(story, {submitted: false, hasTestParty: false}));
+		render(<SubmitReviewBanner story={story} />);
+		await act(async () => {});
+		expect(screen.queryByRole('link')).toBeNull();
+	});
+
+	it('comes with the answer of a submit', async () => {
+		jest.useFakeTimers();
+
+		const story = {...fakeStory(), storyFormat: 'SugarCube', storyFormatVersion: '2.37.3'};
+
+		answers({'/submit': {ok: true, warnings: [], owner: '5Owner', hasTestParty: true}});
+		render(<SubmitReviewBanner story={story} />);
+		expect(screen.queryByRole('link')).toBeNull();
+		await act(async () => {
+			fireEvent.click(screen.getByRole('button', {name: 'Submit for review'}));
+		});
+		await act(async () => {
+			jest.runOnlyPendingTimers();
+		});
+		expect(screen.getByText('Submitted for review')).toBeInTheDocument();
+		expect(screen.getByRole('link', {name: 'Play on server ↗'})).toHaveAttribute(
+			'href',
+			`/tale/test/5Owner/${encodeURIComponent(story.id)}`
+		);
+		jest.useRealTimers();
+	});
+});

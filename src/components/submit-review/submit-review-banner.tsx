@@ -68,6 +68,49 @@ function shortWallet(wallet: string): string {
 	return wallet.length > 14 ? `${wallet.slice(0, 6)}…${wallet.slice(-4)}` : wallet;
 }
 
+/** The author's submission as the server has it (GET .../submission, or the submit's answer). */
+export interface Submission {
+	owner: string;
+	storyId: string;
+	submitted: boolean;
+	hasTestParty: boolean;
+}
+
+/**
+ * While the story waits for review: a test run of the submitted copy on the
+ * server, in a new tab (the app's tale page, /tale/test/{owner}/{storyId}),
+ * played by its test party as players would get it. Without a test party
+ * there is none, and the bar says how to add one.
+ */
+export const PlayOnServer: React.FC<{submission: Submission | null}> = ({
+	submission
+}) => {
+	if (!submission || !submission.submitted) {
+		return null;
+	}
+
+	if (!submission.hasTestParty) {
+		return (
+			<span className="submit-review-format-note">
+				Add a TestCharacters scene and resubmit to play it on the server
+			</span>
+		);
+	}
+
+	return (
+		<a
+			className="submit-review-btn submit-review-play"
+			href={`/tale/test/${encodeURIComponent(submission.owner)}/${encodeURIComponent(
+				submission.storyId
+			)}`}
+			target="_blank"
+			rel="noopener noreferrer"
+		>
+			Play on server ↗
+		</a>
+	);
+};
+
 /**
  * The submit bar, or for a reviewer's copy of a submission (opened through
  * /review/...) the review bar: the copy is never synced or submitted, but
@@ -351,7 +394,33 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 	const [freezing, setFreezing] = React.useState(false);
 	const [progress, setProgress] = React.useState(0);
 	const [imageCount, setImageCount] = React.useState(0);
+	const [submission, setSubmission] = React.useState<Submission | null>(null);
 	const rampRef = React.useRef<number>();
+
+	// Whether the story waits for review: the bar then offers Play on server.
+	React.useEffect(() => {
+		if (typeof fetch !== 'function') {
+			return;
+		}
+
+		let cancelled = false;
+
+		fetch(
+			`/api/auth/me/twine-stories/${encodeURIComponent(story.id)}/submission`,
+			{credentials: 'include'}
+		)
+			.then(res => (res.ok ? res.json() : null))
+			.then(data => {
+				if (!cancelled && data && typeof data.owner === 'string') {
+					setSubmission(data);
+				}
+			})
+			.catch(() => {});
+
+		return () => {
+			cancelled = true;
+		};
+	}, [story.id]);
 
 	// The server accepts only the platform's SugarCube (the app's backend/story_rules/).
 	const formatLabel = `${platformStoryFormat.name} ${platformStoryFormat.version}`;
@@ -443,6 +512,16 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 				setState('rejected');
 			} else if (data.ok) {
 				const warnings: string[] = data.warnings || [];
+
+				if (typeof data.owner === 'string') {
+					setSubmission({
+						owner: data.owner,
+						storyId: story.id,
+						submitted: true,
+						hasTestParty: data.hasTestParty === true
+					});
+				}
+
 				if (warnings.length > 0) {
 					setResult({warnings});
 					setState('warnings');
@@ -481,6 +560,7 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 				<>
 					<IconCheck size={16} />
 					<span>Submitted for review</span>
+					<PlayOnServer submission={submission} />
 				</>
 			) : state === 'warnings' ? (
 				<>
@@ -495,6 +575,7 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 					>
 						Details
 					</button>
+					<PlayOnServer submission={submission} />
 				</>
 			) : state === 'rejected' ? (
 				<>
@@ -575,6 +656,7 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 							? 'Submitting…'
 							: 'Submit for review'}
 					</button>
+					<PlayOnServer submission={submission} />
 				</>
 			)}
 		</div>

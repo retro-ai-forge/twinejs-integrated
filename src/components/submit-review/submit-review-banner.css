@@ -30,6 +30,12 @@
 	background: rgba(33, 150, 243, 0.4);
 }
 
+/* Play on server: a link that looks like the bar's buttons. */
+.submit-review-play {
+	text-decoration: none;
+	white-space: nowrap;
+}
+
 .submit-review-btn:disabled {
 	opacity: 0.5;
 	cursor: default;
