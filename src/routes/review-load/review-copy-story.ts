@@ -2,49 +2,14 @@ import {v4 as uuid} from '@lukeed/uuid';
 import {Passage, Story} from '../../store/stories/stories.types';
 import {
 	cloudStoryToLocal,
-	ReviewStory,
-	StoredTestCharactersScene
+	ReviewStory
 } from '../../store/persistence/cloud-sync/cloud-api';
 import {platformStoryFormat} from '../../store/story-formats/defaults';
+import {testCharactersPassage} from '../../util/platform-version';
 import {unusedName} from '../../util/unused-name';
 import {TEST_CHARACTERS_PASSAGE} from '../../util/wudlands-runtime';
 
 export {TEST_CHARACTERS_PASSAGE};
-
-function finite(value: unknown, fallback: number): number {
-	return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-}
-
-/**
- * The submission's TestCharacters scene as a passage of the copy, just as its
- * writer (or the last Save review) left it - text, tags, place and size - kept
- * with the submission beside the checked party. None when none is stored: a
- * story is valid without one, and the copy never adds one.
- */
-function testCharactersPassage(
-	scene: StoredTestCharactersScene | null | undefined,
-	localId: string
-): Passage | null {
-	if (!scene || typeof scene.text !== 'string') {
-		return null;
-	}
-
-	return {
-		id: uuid(),
-		story: localId,
-		name: TEST_CHARACTERS_PASSAGE,
-		text: scene.text,
-		tags: Array.isArray(scene.tags)
-			? scene.tags.filter((tag): tag is string => typeof tag === 'string')
-			: [],
-		left: finite(scene.left, 0),
-		top: finite(scene.top, 0),
-		width: finite(scene.width, 100),
-		height: finite(scene.height, 100),
-		highlighted: false,
-		selected: false
-	};
-}
 
 /**
  * A submission as a new local story: its own id, fresh passage ids (the

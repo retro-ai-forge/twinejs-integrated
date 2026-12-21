@@ -31,6 +31,10 @@ export interface ReviewCopy {
 	owner: string;
 	storyId: string;
 	problems: string[];
+	/** The reviewers' last change this copy knows of (cloud-api.ts ReviewStory.edit). */
+	edit?: string;
+	/** Its author may still submit again: their 7 days run. */
+	authorMayChange?: boolean;
 }
 
 const STORAGE_KEY = 'wudlands-review-copies';
@@ -80,6 +84,17 @@ export function checkedProblems(value: unknown): string[] {
 		: ['This copy has not been checked against today\'s story rules - open it again from the review page.'];
 }
 
+/** The fields a mark keeps. */
+function kept(copy: ReviewCopy): ReviewCopy {
+	return {
+		owner: copy.owner,
+		storyId: copy.storyId,
+		problems: checkedProblems(copy.problems),
+		...(typeof copy.edit === 'string' ? {edit: copy.edit} : {}),
+		...(copy.authorMayChange === true ? {authorMayChange: true} : {})
+	};
+}
+
 function readStored(): Record<string, ReviewCopy> {
 	const found: Record<string, ReviewCopy> = {};
 
@@ -89,11 +104,7 @@ function readStored(): Record<string, ReviewCopy> {
 		if (stored && typeof stored === 'object') {
 			for (const [localId, value] of Object.entries(stored)) {
 				if (isStoredCopy(value)) {
-					found[localId] = {
-						owner: value.owner,
-						storyId: value.storyId,
-						problems: checkedProblems(value.problems)
-					};
+					found[localId] = kept(value);
 				}
 			}
 		}
@@ -140,19 +151,22 @@ export function reviewCopyOf(localId: string): ReviewCopy | null {
 
 export function markReviewCopy(localId: string, copy: ReviewCopy): void {
 	change(marks => {
-		marks[localId] = {
-			owner: copy.owner,
-			storyId: copy.storyId,
-			problems: checkedProblems(copy.problems)
-		};
+		marks[localId] = kept(copy);
 	});
 }
 
-/** A Save review passed the server's check: the copy may run again. */
-export function clearReviewProblems(localId: string): void {
+/**
+ * A Save review passed the server's check: the copy may run again, and knows
+ * of the submission's changes up to its own (`edit`).
+ */
+export function reviewSaved(localId: string, edit?: string): void {
 	change(marks => {
 		if (marks[localId]) {
-			marks[localId].problems = [];
+			marks[localId] = kept({
+				...marks[localId],
+				problems: [],
+				edit: edit ?? marks[localId].edit
+			});
 		}
 	});
 }

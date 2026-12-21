@@ -153,6 +153,72 @@ export interface StoredTestCharactersScene {
 }
 
 /**
+ * What reviewers changed in a waiting submission: scenes by name, pictures by
+ * file name. `edit` names the last change; a save that replaces it knowingly
+ * sends it back.
+ */
+export interface ReviewChanges {
+	edit: string;
+	scenes: string[];
+	images: string[];
+}
+
+/** The author's story as the platform has it: the waiting submission, or the live story. */
+export interface StoryVersion extends CloudStoryFull {
+	from: 'submission' | 'live';
+	testCharactersScene?: StoredTestCharactersScene | null;
+	/** Images the author's working copy lacks or has otherwise. */
+	images: string[];
+	/** Images of the author's working copy a reviewer deleted. */
+	deletedImages: string[];
+	edit: string | null;
+}
+
+export type Answer<T> = ({ok: true} & T) | {ok: false; detail: string};
+
+async function versionFetch<T>(
+	path: string,
+	options?: RequestInit
+): Promise<Answer<T>> {
+	try {
+		const res = await fetch(`${API_BASE}${path}`, {
+			credentials: 'include',
+			...options
+		});
+		const data = await res.json().catch(() => ({}));
+
+		return res.ok
+			? {...data, ok: true}
+			: {ok: false, detail: data.detail || `error ${res.status}`};
+	} catch {
+		return {ok: false, detail: 'network error'};
+	}
+}
+
+/** Reads the author's story as the platform has it. Changes nothing. */
+export async function getStoryVersion(
+	storyId: string
+): Promise<Answer<StoryVersion>> {
+	return versionFetch(`/${encodeURIComponent(storyId)}/version`);
+}
+
+/**
+ * The author takes that version over: its images overwrite those of their
+ * working copy, and the next submit doesn't ask about the reviewers' changes
+ * in it.
+ */
+export async function storyVersionLoaded(
+	storyId: string,
+	edit: string | null
+): Promise<Answer<{images: string[]; deletedImages: string[]}>> {
+	return versionFetch(`/${encodeURIComponent(storyId)}/version-loaded`, {
+		method: 'POST',
+		headers: {'Content-Type': 'application/json'},
+		body: JSON.stringify({edit})
+	});
+}
+
+/**
  * A submission as the review endpoint sends it: the story, plus its
  * TestCharacters scene as written (null when it has none).
  */
@@ -163,6 +229,10 @@ export interface ReviewStory extends CloudStoryFull {
 	 * possibly before a rule existed. Empty when it passes.
 	 */
 	checkProblems?: string[];
+	/** The reviewers' last change when it was opened; Save review sends it back. */
+	edit?: string | null;
+	/** Its author's 7 days are over: only reviewers change it now. */
+	graceOver?: boolean;
 }
 
 export type ReviewStoryResult =
@@ -205,17 +275,24 @@ export interface ReviewSaveResult {
 	warnings?: string[];
 	/** The server's reason when the request was refused (403, 404, 409...). */
 	detail?: string;
+	/** This save, for the next one's `baseEdit`. */
+	edit?: string;
+	/** Not saved: another reviewer changed these since the copy was opened. */
+	reviewChanges?: ReviewChanges;
 }
 
 /**
  * Saves a reviewer's edits of a review copy back to the submission (reviewer
- * or admin only, after the story's 7 days). The server runs the submit checks
- * and keeps the submission the author's: its id, name and IFID.
+ * or admin only, while it waits for review). The server runs the submit checks
+ * and keeps the submission the author's: its id, name and IFID. `baseEdit`:
+ * the reviewers' last change the copy knows of; `replaceReviewEdit`: another
+ * reviewer's change this save replaces knowingly.
  */
 export async function reviewSaveStory(
 	owner: string,
 	storyId: string,
-	story: Story
+	story: Story,
+	edits: {baseEdit: string | null; replaceReviewEdit?: string}
 ): Promise<ReviewSaveResult> {
 	try {
 		const res = await fetch(
@@ -226,7 +303,7 @@ export async function reviewSaveStory(
 				method: 'PUT',
 				credentials: 'include',
 				headers: {'Content-Type': 'application/json'},
-				body: JSON.stringify(storyToPayload(story))
+				body: JSON.stringify({...storyToPayload(story), ...edits})
 			}
 		);
 		const data = await res.json().catch(() => ({}));
@@ -239,7 +316,9 @@ export async function reviewSaveStory(
 			ok: data.ok === true,
 			status: res.status,
 			errors: data.errors,
-			warnings: data.warnings
+			warnings: data.warnings,
+			edit: data.edit,
+			reviewChanges: data.reviewChanges
 		};
 	} catch {
 		return {ok: false, status: 0};

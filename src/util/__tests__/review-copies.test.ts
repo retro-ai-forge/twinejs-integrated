@@ -1,6 +1,6 @@
 import {
 	checkedProblems,
-	clearReviewProblems,
+	reviewSaved,
 	forgetReviewCopy,
 	isReviewCopyId,
 	lostReviewCopyIds,
@@ -129,7 +129,7 @@ describe('review copies', () => {
 			"Passage 'Start', line 1: <<run>> isn't accepted"
 		]);
 
-		clearReviewProblems('local-1');
+		reviewSaved('local-1');
 		resetReviewCopies();
 		expect(reviewCopyOf('local-1')!.problems).toEqual([]);
 	});

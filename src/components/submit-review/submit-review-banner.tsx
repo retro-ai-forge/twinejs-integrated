@@ -3,21 +3,24 @@ import {IconSend, IconCheck, IconX, IconAlertTriangle} from '@tabler/icons';
 import {Story} from '../../store/stories';
 import {
 	cloudSaveStory,
+	ReviewChanges,
 	reviewSaveStory,
 	ReviewSaveResult
 } from '../../store/persistence/cloud-sync/cloud-api';
 import {platformStoryFormat} from '../../store/story-formats/defaults';
+import {changesText} from '../../util/platform-version';
 import {
-	clearReviewProblems,
 	isReviewCopyId,
 	LOST_REVIEW_COPY,
-	reviewCopyOf
+	reviewCopyOf,
+	reviewSaved
 } from '../../util/review-copies';
 import {
 	isTutorialEditor,
 	reportTutorialResult,
 	tutorialStep
 } from '../../util/tutorial-editor';
+import {useLoadVersion} from './use-load-version';
 import './submit-review-banner.css';
 
 export interface SubmitReviewBannerProps {
@@ -30,6 +33,7 @@ type SubmitState =
 	| 'submitting'
 	| 'submitted'
 	| 'warnings'
+	| 'reviewerEdited'
 	| 'rejected'
 	| 'error';
 
@@ -84,6 +88,10 @@ export interface Submission {
 	graceOver: boolean;
 	/** The caller may play it on the server: its author in the 7 days, or a reviewer. */
 	mayTest: boolean;
+	/** What reviewers changed in it that its author hasn't loaded. */
+	reviewChanges: ReviewChanges | null;
+	/** The story is live: its author can load that version, and never submits it again. */
+	live: boolean;
 }
 
 /**
@@ -310,6 +318,7 @@ type ReviewSaveState =
 	| 'saving'
 	| 'saved'
 	| 'warnings'
+	| 'reviewerEdited'
 	| 'rejected'
 	| 'error';
 
@@ -317,7 +326,8 @@ type ReviewSaveState =
  * A reviewer's bar on a review copy. "Save review" sends the copy, with the
  * reviewer's login, to PUT /twine-reviews/{owner}/{storyId}: the server checks
  * it like a submit and stores it in the submission, which Approve then
- * publishes. Only the editor makes this request - the story's own code runs in
+ * publishes. When another reviewer changed scenes since the copy was opened,
+ * the bar says which and asks before the save replaces them. Only the editor makes this request - the story's own code runs in
  * a sealed frame without the login (util/replace-dom.ts).
  */
 const ReviewSaveBanner: React.FC<{
@@ -336,18 +346,23 @@ const ReviewSaveBanner: React.FC<{
 		() => reviewCopyOf(story.id)?.problems ?? []
 	);
 
-	async function handleSave() {
+	async function handleSave(replaceReviewEdit?: string) {
 		setState('saving');
 
-		const saved = await reviewSaveStory(owner, storyId, story);
+		const saved = await reviewSaveStory(owner, storyId, story, {
+			baseEdit: reviewCopyOf(story.id)?.edit ?? null,
+			replaceReviewEdit
+		});
 
 		setResult(saved);
 
 		if (saved.ok) {
 			// The server checked the saved copy: it may run now.
-			clearReviewProblems(story.id);
+			reviewSaved(story.id, saved.edit);
 			setProblems([]);
 			setState(saved.warnings && saved.warnings.length > 0 ? 'warnings' : 'saved');
+		} else if (saved.reviewChanges) {
+			setState('reviewerEdited');
 		} else if (saved.status === 200) {
 			setState('rejected');
 		} else {
@@ -361,6 +376,7 @@ const ReviewSaveBanner: React.FC<{
 	const count = (items?: string[]) => (items ? items.length : 0);
 	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+	const authorMayChange = reviewCopyOf(story.id)?.authorMayChange === true;
 	const unchecked = state === 'idle' && problems.length > 0;
 	const bannerClass =
 		state === 'saved'
@@ -379,8 +395,14 @@ const ReviewSaveBanner: React.FC<{
 				<IconAlertTriangle size={16} />
 			)}
 			<span>
-				{state === 'saved'
-					? 'Review saved - Approve publishes this version'
+				{state === 'reviewerEdited' && result.reviewChanges
+					? `Not saved: yours would replace another reviewer's changes to ${changesText(
+							{...result.reviewChanges, images: []}
+						)}`
+					: state === 'saved'
+					? authorMayChange
+						? 'Review saved - its author is told, and may still submit again'
+						: 'Review saved - Approve publishes this version'
 					: state === 'warnings'
 					? `Review saved with ${plural(count(result.warnings), 'warning')}`
 					: state === 'rejected'
@@ -391,7 +413,9 @@ const ReviewSaveBanner: React.FC<{
 						: `Not saved - ${result.detail || `error ${result.status}`}`
 					: unchecked
 					? `Fails today's story check - ${plural(problems.length, 'problem')}. Test and Play stay off until a Save review passes.`
-					: `Review copy of a submission by ${shortWallet(owner)}. Never synced; Save review stores your edits in the submission.`}
+					: `Review copy of a submission by ${shortWallet(owner)}. Never synced; Save review stores your edits in the submission.${
+							authorMayChange ? ' Its author may still submit again.' : ''
+						}`}
 			</span>
 			{unchecked && (
 				<button
@@ -411,10 +435,18 @@ const ReviewSaveBanner: React.FC<{
 			)}
 			<button
 				className="submit-review-btn"
-				onClick={handleSave}
+				onClick={() =>
+					handleSave(
+						state === 'reviewerEdited' ? result.reviewChanges?.edit : undefined
+					)
+				}
 				disabled={state === 'saving'}
 			>
-				{state === 'saving' ? 'Saving…' : 'Save review'}
+				{state === 'saving'
+					? 'Saving…'
+					: state === 'reviewerEdited'
+					? 'Save mine anyway'
+					: 'Save review'}
 			</button>
 		</div>
 	);
@@ -427,9 +459,12 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 	const [progress, setProgress] = React.useState(0);
 	const [imageCount, setImageCount] = React.useState(0);
 	const [submission, setSubmission] = React.useState<Submission | null>(null);
+	const [notice, setNotice] = React.useState('');
+	const {load, loading} = useLoadVersion(story);
 	const rampRef = React.useRef<number>();
 
-	// Whether the story waits for review: the bar then offers Play on server.
+	// Whether the story waits for review or is live: the bar then offers Play on
+	// server, and to load what reviewers changed or the live version.
 	React.useEffect(() => {
 		if (typeof fetch !== 'function') {
 			return;
@@ -450,7 +485,9 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 						submitted: data.submitted === true,
 						hasTestParty: data.hasTestParty === true,
 						graceOver: data.graceOver === true,
-						mayTest: data.mayTest === true
+						mayTest: data.mayTest === true,
+						reviewChanges: data.reviewChanges ?? null,
+						live: data.live === true
 					});
 				}
 			})
@@ -508,7 +545,20 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 		window.setTimeout(() => setFreezing(false), 400);
 	}
 
-	async function handleSubmit() {
+	async function handleLoad() {
+		const {message, ok} = await load();
+
+		setNotice(message);
+
+		if (ok) {
+			setSubmission(was => was && {...was, reviewChanges: null});
+			setState('idle');
+		}
+	}
+
+	async function handleSubmit(replaceReviewEdit?: string) {
+		setNotice('');
+
 		if (!isSugarCube) {
 			setResult({
 				errorMessage: `Only ${formatLabel} stories can be submitted - choose it under Story > Details`
@@ -538,12 +588,19 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 				{
 					method: 'POST',
 					credentials: 'include',
-					headers: {'Content-Type': 'application/json'}
+					headers: {'Content-Type': 'application/json'},
+					body: JSON.stringify({replaceReviewEdit})
 				}
 			);
 			const data = await res.json().catch(() => ({}));
 
-			if (data.ok === false) {
+			if (data.reviewChanges) {
+				// Nothing was submitted: a reviewer changed the submitted version.
+				setSubmission(
+					was => was && {...was, reviewChanges: data.reviewChanges}
+				);
+				setState('reviewerEdited');
+			} else if (data.ok === false) {
 				setResult({
 					errors: data.errors || [],
 					warnings: data.warnings || []
@@ -560,7 +617,9 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 						submitted: true,
 						hasTestParty: data.hasTestParty === true,
 						graceOver: false,
-						mayTest: true
+						mayTest: true,
+						reviewChanges: null,
+						live: false
 					});
 				}
 
@@ -588,13 +647,24 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 	const bannerClass =
 		state === 'submitted'
 			? 'submit-review-banner submit-review-submitted'
-			: state === 'warnings'
+			: state === 'warnings' || state === 'reviewerEdited'
 			? 'submit-review-banner submit-review-warn'
 			: state === 'rejected' || state === 'error'
 			? 'submit-review-banner submit-review-error'
 			: 'submit-review-banner';
 
-	const isWorking = state === 'saving' || state === 'submitting';
+	const isWorking = state === 'saving' || state === 'submitting' || loading;
+	const changes = submission?.reviewChanges ?? null;
+	const live = submission?.live === true;
+	const loadButton = (changes || live) && (
+		<button
+			className="submit-review-btn"
+			onClick={handleLoad}
+			disabled={isWorking}
+		>
+			{loading ? 'Loading…' : live ? 'Load live version' : 'Load their version'}
+		</button>
+	);
 
 	return (
 		<div className={bannerClass}>
@@ -618,6 +688,24 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 						Details
 					</button>
 					<PlayOnServer submission={submission} />
+				</>
+			) : state === 'reviewerEdited' && changes ? (
+				<>
+					<IconAlertTriangle size={16} />
+					<span>
+						{notice ||
+							`Not submitted: yours would replace a reviewer's changes to ${changesText(
+								changes
+							)}`}
+					</span>
+					{loadButton}
+					<button
+						className="submit-review-btn"
+						onClick={() => handleSubmit(changes.edit)}
+						disabled={isWorking}
+					>
+						Submit mine anyway
+					</button>
 				</>
 			) : state === 'rejected' ? (
 				<>
@@ -681,23 +769,33 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 			) : (
 				<>
 					<IconSend size={16} />
-					<span>{story.name}</span>
+					<span>
+						{notice ||
+							(changes
+								? `A reviewer changed ${changesText(changes)}`
+								: live
+								? 'This story is live. Changes go out as a duplicate.'
+								: story.name)}
+					</span>
+					{loadButton}
 					{!isSugarCube && (
 						<span className="submit-review-format-note">
 							({formatLabel} only)
 						</span>
 					)}
-					<button
-						className="submit-review-btn"
-						onClick={handleSubmit}
-						disabled={isWorking}
-					>
-						{state === 'saving'
-							? 'Saving…'
-							: state === 'submitting'
-							? 'Submitting…'
-							: 'Submit for review'}
-					</button>
+					{!live && (
+						<button
+							className="submit-review-btn"
+							onClick={() => handleSubmit()}
+							disabled={isWorking}
+						>
+							{state === 'saving'
+								? 'Saving…'
+								: state === 'submitting'
+								? 'Submitting…'
+								: 'Submit for review'}
+						</button>
+					)}
 					<PlayOnServer submission={submission} />
 				</>
 			)}

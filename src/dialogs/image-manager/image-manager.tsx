@@ -218,7 +218,13 @@ export const ImageManagerDialog: React.FC<ImageManagerDialogProps> = props => {
 	}
 
 	async function handleDelete(filename: string) {
-		if (!window.confirm(`Delete "${filename}"? Passages using it will break.`)) {
+		if (
+			!window.confirm(
+				review
+					? `Delete "${filename}" from the submission?`
+					: `Delete "${filename}"? Passages using it will break.`
+			)
+		) {
 			return;
 		}
 
@@ -285,9 +291,8 @@ export const ImageManagerDialog: React.FC<ImageManagerDialogProps> = props => {
 			</div>
 			{review && (
 				<p className="image-manager-hint">
-					The submission&apos;s pictures, kept with its author&apos;s story. An
-					upload under the same name replaces a picture at once, without Save
-					review.
+					The submission&apos;s images. An upload or a delete counts at once,
+					without Save review; the author&apos;s own copy doesn&apos;t change.
 				</p>
 			)}
 			{error && <p className="image-manager-error">{error}</p>}

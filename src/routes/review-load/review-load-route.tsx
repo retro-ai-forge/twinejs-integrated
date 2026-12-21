@@ -80,7 +80,9 @@ export const ReviewLoadRoute: React.FC = () => {
 			markReviewCopy(localId, {
 				owner,
 				storyId,
-				problems: checkedProblems(result.story.checkProblems)
+				problems: checkedProblems(result.story.checkProblems),
+				edit: result.story.edit ?? undefined,
+				authorMayChange: result.story.graceOver === false
 			});
 			dispatch({type: 'createStory', props: story});
 			history.replace(`/stories/${localId}`);

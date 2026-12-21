@@ -1,7 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import {refuseUncheckedReviewCopy, usePublishing} from '../use-publishing';
 import {
-	clearReviewProblems,
+	reviewSaved,
 	markReviewCopy,
 	resetReviewCopies
 } from '../../util/review-copies';
@@ -44,7 +44,7 @@ describe('refuseUncheckedReviewCopy', () => {
 			/fails today's story check.*first problem \(and 1 more\)/
 		);
 
-		clearReviewProblems('flagged');
+		reviewSaved('flagged');
 		expect(() => refuseUncheckedReviewCopy('flagged')).not.toThrow();
 	});
 });
