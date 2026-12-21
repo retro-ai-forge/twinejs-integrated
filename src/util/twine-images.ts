@@ -27,7 +27,8 @@ const STAGE_REVIEW = 'review';
 
 // The owner's wallet, cached once from /api/auth/me. Read URLs need it because
 // the bucket path is wallet-scoped; uploads/deletes don't (the backend derives
-// the wallet from the session), so this only gates what the canvas can display.
+// the wallet from the session). It also says whose stories this editor shows
+// (story-owners.ts), and every request for them names it (accountHeaders).
 let ownerWallet = '';
 let walletPromise: Promise<string> | null = null;
 
@@ -37,6 +38,15 @@ export function getOwnerWallet(): string {
 
 export function setOwnerWallet(wallet: string): void {
 	ownerWallet = wallet || '';
+}
+
+/**
+ * Names the account whose stories this editor shows, on every request for them.
+ * The login is shared by all tabs: when another account logged in meanwhile,
+ * the server refuses (412) instead of taking the story for that one.
+ */
+export function accountHeaders(): Record<string, string> {
+	return ownerWallet ? {'X-Wudlands-Account': ownerWallet} : {};
 }
 
 /** Fetches and caches the authenticated wallet once. Empty string if signed out. */
@@ -178,7 +188,7 @@ export async function copyStoryImages(
 	try {
 		const res = await fetch(
 			`${imagesApiBase(toStoryId)}/copy-from/${encodeURIComponent(fromStoryId)}`,
-			{method: 'POST', credentials: 'include'}
+			{method: 'POST', credentials: 'include', headers: accountHeaders()}
 		);
 
 		return res.ok;

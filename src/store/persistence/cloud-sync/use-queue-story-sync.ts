@@ -6,6 +6,7 @@ import {
 	Story
 } from '../../stories/stories.types';
 import {useCloudSync} from './cloud-sync-context';
+import {noteNewStory} from '../../../util/story-owners';
 
 // Given the post-reducer state and the action that produced it, work out which
 // story was created/changed (to queue a cloud save) or deleted (to queue a
@@ -54,6 +55,10 @@ export function useQueueStorySync() {
 	return React.useCallback(
 		(state: StoriesState, action: StoriesAction) => {
 			const {story, deleted} = getAffectedStory(state, action);
+
+			if (story && action.type === 'createStory') {
+				noteNewStory(story.id);
+			}
 
 			if (story) {
 				queueSave(story);

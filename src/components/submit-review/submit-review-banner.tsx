@@ -9,6 +9,7 @@ import {
 } from '../../store/persistence/cloud-sync/cloud-api';
 import {platformStoryFormat} from '../../store/story-formats/defaults';
 import {changesText} from '../../util/platform-version';
+import {accountHeaders} from '../../util/twine-images';
 import {
 	isReviewCopyId,
 	LOST_REVIEW_COPY,
@@ -220,12 +221,11 @@ export const TutorialCheckBanner: React.FC<SubmitReviewBannerProps> = ({story}) 
 				{
 					method: 'POST',
 					credentials: 'include',
-					...(step
-						? {
-								headers: {'Content-Type': 'application/json'},
-								body: JSON.stringify(step)
-						  }
-						: {})
+					headers: {
+						...accountHeaders(),
+						...(step ? {'Content-Type': 'application/json'} : {})
+					},
+					...(step ? {body: JSON.stringify(step)} : {})
 				}
 			);
 			const data = await res.json().catch(() => ({}));
@@ -474,7 +474,7 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 
 		fetch(
 			`/api/auth/me/twine-stories/${encodeURIComponent(story.id)}/submission`,
-			{credentials: 'include'}
+			{credentials: 'include', headers: accountHeaders()}
 		)
 			.then(res => (res.ok ? res.json() : null))
 			.then(data => {
@@ -588,7 +588,7 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 				{
 					method: 'POST',
 					credentials: 'include',
-					headers: {'Content-Type': 'application/json'},
+					headers: {'Content-Type': 'application/json', ...accountHeaders()},
 					body: JSON.stringify({replaceReviewEdit})
 				}
 			);

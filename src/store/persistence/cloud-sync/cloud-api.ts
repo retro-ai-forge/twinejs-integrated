@@ -1,5 +1,7 @@
 import {Passage, Story} from '../../stories/stories.types';
 import {isReviewCopyId} from '../../../util/review-copies';
+import {editorPage} from '../../../util/story-owners';
+import {accountHeaders} from '../../../util/twine-images';
 
 export interface CloudStoryMeta {
 	storyId: string;
@@ -93,9 +95,15 @@ async function apiFetch<T>(
 	try {
 		const res = await fetch(`${API_BASE}${path}`, {
 			credentials: 'include',
-			...options
+			...options,
+			headers: {...accountHeaders(), ...options?.headers}
 		});
 		if (res.status === 401) return null;
+		if (res.status === 412) {
+			// Another account logged in: its stories, not this one's.
+			editorPage.reload();
+			return null;
+		}
 		if (!res.ok) {
 			console.warn(`[cloud-sync] ${res.status} ${res.statusText} for ${path}`);
 			return null;
@@ -183,7 +191,8 @@ async function versionFetch<T>(
 	try {
 		const res = await fetch(`${API_BASE}${path}`, {
 			credentials: 'include',
-			...options
+			...options,
+			headers: {...accountHeaders(), ...options?.headers}
 		});
 		const data = await res.json().catch(() => ({}));
 

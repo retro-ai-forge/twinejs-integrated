@@ -5,6 +5,7 @@ import {
 	listenForTutorialLogin,
 	requestTutorialLogin
 } from '../../util/tutorial-editor';
+import {storiesWaitForLogin} from '../../util/story-owners';
 import './cloud-auth-banner.css';
 
 export type AuthState = 'checking' | 'authenticated' | 'unauthenticated';
@@ -90,7 +91,9 @@ export const CloudAuthBanner: React.FC = () => {
 						Login
 					</a>
 				)}{' '}
-				to enable cloud save.
+				{storiesWaitForLogin()
+					? 'to see your saved stories.'
+					: 'to enable cloud save.'}
 			</span>
 			<button
 				className="cloud-auth-dismiss"

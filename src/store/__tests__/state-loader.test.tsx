@@ -12,6 +12,7 @@ import {
 } from '../story-formats';
 import * as useStoriesRepairModule from '../use-stories-repair';
 import {loadOwnerWallet} from '../../util/twine-images';
+import {leaveHiddenStory, storiesToShow} from '../../util/story-owners';
 
 jest.mock('../prefs/prefs-context');
 jest.mock('../stories/stories-context');
@@ -22,6 +23,13 @@ jest.mock('../../components/loading-curtain/loading-curtain');
 jest.mock('../../util/twine-images', () => ({
 	...jest.requireActual('../../util/twine-images'),
 	loadOwnerWallet: jest.fn(() => Promise.resolve(''))
+}));
+
+// Whose stories are shown: util/__tests__/story-owners.test.ts.
+jest.mock('../../util/story-owners', () => ({
+	leaveHiddenStory: jest.fn(),
+	storiesToShow: jest.fn(),
+	watchAccount: jest.fn()
 }));
 
 describe('<StateLoader>', () => {
@@ -36,6 +44,7 @@ describe('<StateLoader>', () => {
 		formatsDispatchMock = jest.fn();
 		storiesDispatchMock = jest.fn();
 		(loadOwnerWallet as jest.Mock).mockClear();
+		(storiesToShow as jest.Mock).mockImplementation(async stories => stories);
 
 		(usePrefsContext as jest.Mock).mockReturnValue({
 			dispatch: prefsDispatchMock,
@@ -66,6 +75,19 @@ describe('<StateLoader>', () => {
 		expect(
 			(loadOwnerWallet as jest.Mock).mock.invocationCallOrder[0]
 		).toBeLessThan(storiesDispatchMock.mock.invocationCallOrder[0]);
+	});
+
+	it('loads only the stories to show, once the wallet is known', async () => {
+		(storiesToShow as jest.Mock).mockResolvedValueOnce(['only mine']);
+		render(<StateLoader />);
+		await waitFor(() => expect(storiesDispatchMock).toHaveBeenCalled());
+		expect(storiesDispatchMock.mock.calls[0]).toEqual([
+			{type: 'init', state: ['only mine']}
+		]);
+		expect(leaveHiddenStory).toHaveBeenCalledWith(['only mine']);
+		expect(
+			(loadOwnerWallet as jest.Mock).mock.invocationCallOrder[0]
+		).toBeLessThan((storiesToShow as jest.Mock).mock.invocationCallOrder[0]);
 	});
 
 	it('dispatches init and repair actions once mounted', async () => {

@@ -3,7 +3,11 @@ import * as React from 'react';
 import {DialogCard} from '../../components/container/dialog-card';
 import {IconButton} from '../../components/control/icon-button';
 import {reviewCopyOf} from '../../util/review-copies';
-import {imagesApiBase, markImageChanged} from '../../util/twine-images';
+import {
+	accountHeaders,
+	imagesApiBase,
+	markImageChanged
+} from '../../util/twine-images';
 import {DialogComponentProps} from '../dialogs.types';
 import './image-manager.css';
 
@@ -151,7 +155,10 @@ export const ImageManagerDialog: React.FC<ImageManagerDialogProps> = props => {
 		setError(undefined);
 
 		try {
-			const res = await fetch(apiBase, {credentials: 'include'});
+			const res = await fetch(apiBase, {
+				credentials: 'include',
+				headers: accountHeaders()
+			});
 
 			if (!res.ok) {
 				throw new Error(`Could not load images (${res.status})`);
@@ -192,6 +199,7 @@ export const ImageManagerDialog: React.FC<ImageManagerDialogProps> = props => {
 				const res = await fetch(apiBase, {
 					method: 'POST',
 					credentials: 'include',
+					headers: accountHeaders(),
 					body: form
 				});
 
@@ -234,7 +242,8 @@ export const ImageManagerDialog: React.FC<ImageManagerDialogProps> = props => {
 		try {
 			const res = await fetch(`${apiBase}/${encodeURIComponent(filename)}`, {
 				method: 'DELETE',
-				credentials: 'include'
+				credentials: 'include',
+				headers: accountHeaders()
 			});
 
 			if (!res.ok) {

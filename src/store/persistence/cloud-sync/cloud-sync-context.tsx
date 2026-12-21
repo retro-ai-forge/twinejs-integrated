@@ -8,6 +8,13 @@ import {
 	cloudStoryToLocal
 } from './cloud-api';
 import {forgetReviewCopy, isReviewCopyId} from '../../../util/review-copies';
+import {
+	forgetStories,
+	isAnothersStory,
+	noteStorySaved
+} from '../../../util/story-owners';
+import {getOwnerWallet} from '../../../util/twine-images';
+import {unusedName} from '../../../util/unused-name';
 
 export type SyncStatus = 'idle' | 'synced' | 'syncing' | 'error';
 
@@ -52,6 +59,12 @@ export const CloudSyncProvider: React.FC = ({children}) => {
 
 	const doSave = React.useCallback(
 		async (story: Story) => {
+			// Without a login it stays in this browser, and is saved after the next.
+			if (!getOwnerWallet()) {
+				setStatus(story.id, 'idle');
+				return;
+			}
+
 			const hash = JSON.stringify({
 				name: story.name,
 				lastUpdate: story.lastUpdate?.toISOString(),
@@ -67,6 +80,7 @@ export const CloudSyncProvider: React.FC = ({children}) => {
 			const result = await cloudSaveStory(story);
 			if (result?.ok) {
 				lastHashRef.current[story.id] = hash;
+				noteStorySaved(story.id, story.lastUpdate);
 				setStatus(story.id, 'synced');
 			} else {
 				setStatus(story.id, 'error');
@@ -95,6 +109,7 @@ export const CloudSyncProvider: React.FC = ({children}) => {
 
 	const queueDelete = React.useCallback(
 		(storyId: string) => {
+			forgetStories([storyId]);
 			// A review copy was never in the cloud: just forget it.
 			if (isReviewCopyId(storyId)) {
 				forgetReviewCopy(storyId);
@@ -110,7 +125,9 @@ export const CloudSyncProvider: React.FC = ({children}) => {
 				delete next[storyId];
 				return next;
 			});
-			cloudDeleteStory(storyId);
+			if (getOwnerWallet()) {
+				cloudDeleteStory(storyId);
+			}
 		},
 		[]
 	);
@@ -124,14 +141,21 @@ export const CloudSyncProvider: React.FC = ({children}) => {
 			if (!cloudMetas) return;
 
 			const localById = new Map(localStories.map(s => [s.id, s]));
+			const names = localStories.map(s => s.name);
 
 			for (const meta of cloudMetas) {
 				const local = localById.get(meta.storyId);
 
 				if (!local) {
+					// Kept here for another account that has it too: not overwritten.
+					if (isAnothersStory(meta.storyId)) continue;
+
 					const full = await cloudGetStory(meta.storyId);
 					if (full) {
 						const story = cloudStoryToLocal(full);
+						// The editor takes no second story of one name: it would be missing.
+						story.name = unusedName(story.name, names);
+						names.push(story.name);
 						dispatch({type: 'createStory', props: story});
 						setStatus(meta.storyId, 'synced');
 					}
@@ -165,6 +189,8 @@ export const CloudSyncProvider: React.FC = ({children}) => {
 						setStatus(meta.storyId, 'synced');
 						if (localDate > cloudDate) {
 							queueSave(local);
+						} else {
+							noteStorySaved(local.id, local.lastUpdate);
 						}
 					}
 				}

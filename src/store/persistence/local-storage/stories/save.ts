@@ -5,6 +5,7 @@
 
 import {Passage, Story} from '../../../stories/stories.types';
 import {addUnique, remove} from '../comma-list';
+import {freeSpace, isStorageFull} from './free-space';
 
 export interface StorageTransaction {
 	passageIds: string;
@@ -18,8 +19,23 @@ export type StorageUpdater = (transaction: StorageTransaction) => void;
  * argument that will receive an object keeping track of the transaction. This
  * function should then make save and delete calls as necessary, passing the
  * provided transaction object as their first argument.
+ *
+ * When the browser's storage is full, stories of other accounts that the
+ * database has make room, and the updater runs again.
  */
 export function doUpdateTransaction(updater: StorageUpdater) {
+	try {
+		runTransaction(updater);
+	} catch (error) {
+		if (!isStorageFull(error) || !freeSpace()) {
+			throw error;
+		}
+
+		runTransaction(updater);
+	}
+}
+
+function runTransaction(updater: StorageUpdater) {
 	const transaction = {
 		passageIds: window.localStorage.getItem('twine-passages') ?? '',
 		storyIds: window.localStorage.getItem('twine-stories') ?? ''

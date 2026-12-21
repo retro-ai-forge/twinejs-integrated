@@ -79,7 +79,7 @@ describe('<DuplicateStoryButton>', () => {
 
 		expect(fetchMock).toHaveBeenCalledWith(
 			`/api/auth/me/twine-stories/${copy}/images/copy-from/${original}`,
-			{method: 'POST', credentials: 'include'}
+			{method: 'POST', credentials: 'include', headers: {}}
 		);
 	});
 

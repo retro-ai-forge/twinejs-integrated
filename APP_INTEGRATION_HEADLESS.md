@@ -111,8 +111,16 @@ The editor keeps stories in the browser's localStorage, which is limited (about 
 | `GET` | `/api/auth/me/twine-stories/{storyId}` | One story with its scenes |
 | `PUT` | `/api/auth/me/twine-stories/{storyId}` | Create or update (upsert) |
 | `DELETE` | `/api/auth/me/twine-stories/{storyId}` | Delete |
+| `POST` | `/api/auth/me/twine-stories/whose` | Which of these ids are the caller's, which only another account's |
 
-- **Sync:** edits save to localStorage at once and to the database 10 seconds after the last change (`DEBOUNCE_MS` in `src/store/persistence/cloud-sync/cloud-sync-context.tsx`). On load, cloud and local copies are merged by `lastUpdate`. Review copies are skipped.
+- **Sync:** edits save to localStorage at once and to the database 10 seconds after the last change (`DEBOUNCE_MS` in `src/store/persistence/cloud-sync/cloud-sync-context.tsx`). On load, cloud and local copies are merged by `lastUpdate`. Review copies are skipped. A cloud story whose name another story here has comes in under a free name.
+- **Each account sees and saves only its own stories** (2026-12-21, `src/util/story-owners.ts`). All accounts that use a browser share its localStorage; until then every login got all its stories and saved them as its own.
+  - A note per story (`wudlands-story-owners`) says whose it is. `StateLoader` loads only the logged-in account's; the others stay in localStorage until their account logs in again. Stories without a note are sorted at a login by `whose`; those nobody has go to that account.
+  - **Without a login:** a login that ran out keeps showing the account shown last (`wudlands-editor-account`), and what changes is saved at its next login. The site's Log out removes that key (`app/lib/editorAccount.ts`): then only stories written without a login are shown.
+  - **A login or logout in any tab** reloads the editor (`watchAccount`, the `storage` event). Every request for own stories names the account shown (`X-Wudlands-Account`, `accountHeaders`), and the server answers 412 when another one is logged in (`get_editor_address` in `backend/routes/deps.py`).
+  - **The server** refuses to save a story another account has as a working copy, a submission or a live story (409), and gives nobody its working pictures (403): `_whose_stories` in `backend/routes/stories.py`, `tests/test_story_accounts.py`.
+  - **A full browser** (about 5 MB for the whole site): other accounts' stories that the database has unchanged make room (`local-storage/stories/free-space.ts`) and load again at their login.
+  - To move a story to another account: Publish to File, then Import there; its images are uploaded again.
 - **Key files:** `src/store/persistence/cloud-sync/` (`cloud-api.ts`, `cloud-sync-context.tsx`, `use-queue-story-sync.ts`, `cloud-sync-badge.tsx`).
 
 ### Special scenes and story data

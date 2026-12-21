@@ -7,6 +7,11 @@ import {useStoryFormatsContext} from './story-formats';
 import {useStoriesRepair} from './use-stories-repair';
 import {useCloudMergeOnLoad} from './use-cloud-merge-on-load';
 import {loadOwnerWallet} from '../util/twine-images';
+import {
+	leaveHiddenStory,
+	storiesToShow,
+	watchAccount
+} from '../util/story-owners';
 
 export const StateLoader: React.FC = ({children}) => {
 	const [initing, setIniting] = React.useState(false);
@@ -38,9 +43,13 @@ export const StateLoader: React.FC = ({children}) => {
 				// passage preview can build their (wallet-scoped) image URLs.
 				await loadOwnerWallet();
 
+				// Only the stories of the account that is logged in.
+				const shown = await storiesToShow(storiesState);
+
+				leaveHiddenStory(shown);
 				formatsDispatch({type: 'init', state: formatsState});
 				prefsDispatch({type: 'init', state: prefsState});
-				storiesDispatch({type: 'init', state: storiesState});
+				storiesDispatch({type: 'init', state: shown});
 				setInited(true);
 			}
 		}
@@ -93,6 +102,7 @@ export const StateLoader: React.FC = ({children}) => {
 	]);
 
 	useCloudMergeOnLoad(storiesRepaired);
+	React.useEffect(watchAccount, []);
 
 	return inited && formatsRepaired && prefsRepaired && storiesRepaired ? (
 		<>{children}</>
