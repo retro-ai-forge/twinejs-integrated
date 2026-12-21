@@ -2,14 +2,38 @@ import {
 	checkedProblems,
 	clearReviewProblems,
 	forgetReviewCopy,
+	isReviewCopyId,
+	lostReviewCopyIds,
 	markReviewCopy,
+	newReviewCopyId,
 	resetReviewCopies,
 	reviewCopyIds,
 	reviewCopyOf
 } from '../review-copies';
-import {imagePublicUrl, rewriteImgMacros, setOwnerWallet} from '../twine-images';
+import {
+	copyStoryImages,
+	imagePublicUrl,
+	imagesApiBase,
+	markImageChanged,
+	onImageChanged,
+	rewriteImgMacros,
+	setOwnerWallet
+} from '../twine-images';
 
 const BUCKET = 'https://storage.googleapis.com/thewudlands.firebasestorage.app';
+const KEY = 'wudlands-review-copies';
+
+/** What another editor tab does: it changes the stored marks, and this tab hears of it. */
+function otherTab(edit: (marks: any) => void, heard = true) {
+	const marks = JSON.parse(window.localStorage.getItem(KEY) || '{}');
+
+	edit(marks);
+	window.localStorage.setItem(KEY, JSON.stringify(marks));
+
+	if (heard) {
+		window.dispatchEvent(new StorageEvent('storage', {key: KEY}));
+	}
+}
 
 describe('review copies', () => {
 	beforeEach(() => {
@@ -33,6 +57,46 @@ describe('review copies', () => {
 
 		expect(reviewCopyOf('local-1')).toBeNull();
 		expect(reviewCopyIds('5Owner', 'story-1')).toEqual([]);
+	});
+
+	it('knows a review copy by its id, its mark lost or not', () => {
+		const id = newReviewCopyId();
+
+		expect(id).toMatch(/^review-/);
+		expect(newReviewCopyId()).not.toBe(id);
+		expect(isReviewCopyId(id)).toBe(true);
+		expect(lostReviewCopyIds([id, 'own-story'])).toEqual([id]);
+
+		markReviewCopy(id, {owner: '5Owner', storyId: 'story-1', problems: []});
+		expect(lostReviewCopyIds([id, 'own-story'])).toEqual([]);
+		// One opened before the ids said so is known by its mark.
+		markReviewCopy('old-copy', {owner: '5Owner', storyId: 'story-2', problems: []});
+		expect(isReviewCopyId('old-copy')).toBe(true);
+		expect(isReviewCopyId('own-story')).toBe(false);
+	});
+
+	it.each([true, false])("keeps another tab's marks when it changes one (heard of them: %s)", heard => {
+		markReviewCopy('review-a', {owner: '5Owner', storyId: 'a', problems: []});
+		otherTab(marks => {
+			delete marks['review-a'];
+			marks['review-b'] = {owner: '5Owner', storyId: 'b', problems: []};
+		}, heard);
+		markReviewCopy('review-c', {owner: '5Owner', storyId: 'c', problems: []});
+
+		expect(Object.keys(JSON.parse(window.localStorage.getItem(KEY)!)).sort()).toEqual([
+			'review-b',
+			'review-c'
+		]);
+		expect(reviewCopyOf('review-b')).not.toBeNull();
+		expect(reviewCopyOf('review-a')).toBeNull();
+	});
+
+	it('hears of a copy another tab marked', () => {
+		expect(reviewCopyOf('review-b')).toBeNull();
+		otherTab(marks => {
+			marks['review-b'] = {owner: '5Owner', storyId: 'b', problems: []};
+		});
+		expect(reviewCopyOf('review-b')).not.toBeNull();
 	});
 
 	it('starts empty when storage holds junk', () => {
@@ -96,5 +160,33 @@ describe('review copies', () => {
 		expect(imagePublicUrl('own-story', 'gate.jpg')).toBe(
 			`${BUCKET}/twine-images/5Reviewer/create/own-story/gate.jpg`
 		);
+	});
+
+	it("manages the submission's images, never the reviewer's own", async () => {
+		markReviewCopy('review-1', {owner: '5Owner', storyId: 'story-1', problems: []});
+
+		expect(imagesApiBase('review-1')).toBe('/api/auth/twine-reviews/5Owner/story-1/images');
+		expect(imagesApiBase('own-story')).toBe('/api/auth/me/twine-stories/own-story/images');
+		expect(await copyStoryImages('review-lost', 'own-story')).toBe(false);
+	});
+
+	it('gives a changed image a new address for an hour, and says so', () => {
+		const heard = jest.fn();
+		const stop = onImageChanged(heard);
+		const now = jest.spyOn(Date, 'now').mockReturnValue(5000);
+
+		setOwnerWallet('5Author');
+		markImageChanged('own-story', 'gate.webp');
+		stop();
+
+		const path = `${BUCKET}/twine-images/5Author/create/own-story`;
+
+		expect(heard).toHaveBeenCalledTimes(1);
+		expect(imagePublicUrl('own-story', 'gate.webp')).toBe(`${path}/gate.webp?v=5000`);
+		expect(imagePublicUrl('own-story', 'gate.webp', true)).toBe(`${path}/thumbs/gate.webp?v=5000`);
+		expect(imagePublicUrl('own-story', 'other.webp')).toBe(`${path}/other.webp`);
+		now.mockReturnValue(5000 + 60 * 60 * 1000);
+		expect(imagePublicUrl('own-story', 'gate.webp')).toBe(`${path}/gate.webp`);
+		now.mockRestore();
 	});
 });

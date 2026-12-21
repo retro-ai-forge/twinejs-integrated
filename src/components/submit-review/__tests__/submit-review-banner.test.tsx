@@ -31,6 +31,12 @@ describe('<SubmitReviewBanner>', () => {
 		expect(screen.queryByRole('button', {name: 'Quest check'})).toBeNull();
 	});
 
+	it('never offers to submit a review copy that lost its mark', () => {
+		render(<SubmitReviewBanner story={{...fakeStory(), id: 'review-lost'}} />);
+		expect(screen.queryByRole('button')).toBeNull();
+		expect(screen.getByText(/lost the link to its submission/)).toBeInTheDocument();
+	});
+
 	describe('in the tutorial editor (?tutorial=1)', () => {
 		beforeEach(() => setSearch('?tutorial=1'));
 

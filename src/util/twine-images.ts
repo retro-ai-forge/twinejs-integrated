@@ -9,7 +9,7 @@
 // `[img[desert_dune.jpg]]`. At publish time the filename is rewritten to the
 // full public URL (see rewriteImgMacros), so the stored text stays clean.
 
-import {reviewCopyOf} from './review-copies';
+import {isReviewCopyId, reviewCopyOf} from './review-copies';
 
 const IMAGE_BUCKET = 'thewudlands.firebasestorage.app';
 
@@ -20,7 +20,8 @@ export const STORY_IMAGES_BASE = `https://storage.googleapis.com/${IMAGE_BUCKET}
 // "create" stage keyed by their wallet: twine-images/{wallet}/create/{id}/.
 // (review/served copies are made server-side on submit/deploy.) The one
 // exception is a reviewer's copy of a submission (review-copies.ts), which
-// shows the author's frozen images: twine-images/{owner}/review/{storyId}/.
+// shows and changes the author's frozen images: twine-images/{owner}/review/
+// {storyId}/ - never a folder of the reviewer's.
 const STAGE_CREATE = 'create';
 const STAGE_REVIEW = 'review';
 
@@ -56,6 +57,77 @@ export function loadOwnerWallet(): Promise<string> {
 	return walletPromise;
 }
 
+// Browsers keep a public bucket image for an hour, so one uploaded again under
+// its name would look unchanged. For that hour its address carries the time of
+// the change; every editor tab reads it (localStorage).
+const CHANGED_KEY = 'wudlands-changed-images';
+const CACHED_MS = 60 * 60 * 1000;
+const CHANGED_EVENT = 'wudlands-image-changed';
+
+let changed: Record<string, number> | null = null;
+
+function changedImages(): Record<string, number> {
+	if (!changed) {
+		changed = {};
+
+		try {
+			const stored = JSON.parse(
+				window.localStorage.getItem(CHANGED_KEY) || '{}'
+			);
+
+			for (const [path, time] of Object.entries(stored ?? {})) {
+				if (typeof time === 'number' && time > Date.now() - CACHED_MS) {
+					changed[path] = time;
+				}
+			}
+		} catch {
+			// Unreadable storage: start empty.
+		}
+	}
+
+	return changed;
+}
+
+window.addEventListener('storage', event => {
+	if (event.key === CHANGED_KEY || event.key === null) {
+		changed = null;
+		window.dispatchEvent(new Event(CHANGED_EVENT));
+	}
+});
+
+/** An image was uploaded or deleted: its address changes for an hour. */
+export function markImageChanged(storyId: string, filename: string): void {
+	changed = null;
+	changedImages()[imagePath(storyId, filename)] = Date.now();
+
+	try {
+		window.localStorage.setItem(CHANGED_KEY, JSON.stringify(changed));
+	} catch {
+		// Kept in memory for this session.
+	}
+
+	window.dispatchEvent(new Event(CHANGED_EVENT));
+}
+
+/** Calls back whenever an image changed; returns the way to stop. */
+export function onImageChanged(callback: () => void): () => void {
+	window.addEventListener(CHANGED_EVENT, callback);
+
+	return () => window.removeEventListener(CHANGED_EVENT, callback);
+}
+
+function imageFolder(storyId: string): string {
+	const review = reviewCopyOf(storyId);
+
+	return review
+		? `twine-images/${review.owner}/${STAGE_REVIEW}/${review.storyId}`
+		: `twine-images/${ownerWallet}/${STAGE_CREATE}/${storyId}`;
+}
+
+function imagePath(storyId: string, filename: string): string {
+	return `${imageFolder(storyId)}/${filename}`;
+}
+
 /**
  * Public URL for a story image (or its thumbnail): the create stage of the
  * signed-in author, or for a review copy the owner's review stage.
@@ -65,18 +137,27 @@ export function imagePublicUrl(
 	filename: string,
 	thumb = false
 ): string {
-	const review = reviewCopyOf(storyId);
-	const dir = review
-		? `twine-images/${review.owner}/${STAGE_REVIEW}/${review.storyId}`
-		: `twine-images/${ownerWallet}/${STAGE_CREATE}/${storyId}`;
-	const path = thumb ? `${dir}/thumbs/${filename}` : `${dir}/${filename}`;
+	const path = thumb
+		? `${imageFolder(storyId)}/thumbs/${filename}`
+		: imagePath(storyId, filename);
+	const time = changedImages()[imagePath(storyId, filename)];
+	const version = time && time > Date.now() - CACHED_MS ? `?v=${time}` : '';
 
-	return `${STORY_IMAGES_BASE}${encodeURI(path)}`;
+	return `${STORY_IMAGES_BASE}${encodeURI(path)}${version}`;
 }
 
-/** Backend endpoint for managing a story's images (list/upload/delete). */
+/**
+ * Backend endpoint for managing a story's images (list/upload/delete): for a
+ * review copy the submission's, stored under its author's wallet and story id.
+ */
 export function imagesApiBase(storyId: string): string {
-	return `/api/auth/me/twine-stories/${encodeURIComponent(storyId)}/images`;
+	const review = reviewCopyOf(storyId);
+
+	return review
+		? `/api/auth/twine-reviews/${encodeURIComponent(
+				review.owner
+			)}/${encodeURIComponent(review.storyId)}/images`
+		: `/api/auth/me/twine-stories/${encodeURIComponent(storyId)}/images`;
 }
 
 /**
@@ -90,7 +171,7 @@ export async function copyStoryImages(
 	fromStoryId: string,
 	toStoryId: string
 ): Promise<boolean> {
-	if (reviewCopyOf(fromStoryId)) {
+	if (isReviewCopyId(fromStoryId)) {
 		return false;
 	}
 

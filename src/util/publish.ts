@@ -2,6 +2,7 @@ import escape from 'lodash/escape';
 import {Passage, Story} from '../store/stories';
 import {AppInfo} from './app-info';
 import {i18n} from './i18n';
+import {isReviewCopyId} from './review-copies';
 import {rewriteImgMacros} from './twine-images';
 import {
 	TEST_CHARACTERS_PASSAGE,
@@ -55,10 +56,13 @@ export function archiveFilename() {
 
 /**
  * Publishes an archive of stories, e.g. all stories in one file with no story
- * format binding.
+ * format binding. Without review copies: imported again, another author's story
+ * would be an ordinary one of the reviewer's.
  */
 export function publishArchive(stories: Story[], appInfo: AppInfo) {
-	return stories.reduce((output, story) => {
+	const own = stories.filter(story => !isReviewCopyId(story.id));
+
+	return own.reduce((output, story) => {
 		// Force publishing even if there is no start point set.
 
 		return (

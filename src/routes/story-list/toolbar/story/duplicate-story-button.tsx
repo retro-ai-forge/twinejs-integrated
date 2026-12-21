@@ -7,6 +7,7 @@ import {
 	Story,
 	useStoriesContext
 } from '../../../../store/stories';
+import {isReviewCopyId} from '../../../../util/review-copies';
 import {copyStoryImages} from '../../../../util/twine-images';
 
 export interface DuplicateStoryButtonProps {
@@ -39,9 +40,11 @@ export const DuplicateStoryButton: React.FC<DuplicateStoryButtonProps> = ({
 		}
 	}
 
+	// A reviewer's copy of a submission is another author's story: a duplicate
+	// would be an ordinary story, synced to the reviewer's account.
 	return (
 		<IconButton
-			disabled={!story}
+			disabled={!story || isReviewCopyId(story.id)}
 			icon={<IconCopy />}
 			label={t('common.duplicate')}
 			onClick={handleClick}

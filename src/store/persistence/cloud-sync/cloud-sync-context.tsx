@@ -7,7 +7,7 @@ import {
 	cloudSaveStory,
 	cloudStoryToLocal
 } from './cloud-api';
-import {forgetReviewCopy, reviewCopyOf} from '../../../util/review-copies';
+import {forgetReviewCopy, isReviewCopyId} from '../../../util/review-copies';
 
 export type SyncStatus = 'idle' | 'synced' | 'syncing' | 'error';
 
@@ -78,7 +78,7 @@ export const CloudSyncProvider: React.FC = ({children}) => {
 	const queueSave = React.useCallback(
 		(story: Story) => {
 			// A reviewer's copy of a submission stays in this browser.
-			if (reviewCopyOf(story.id)) {
+			if (isReviewCopyId(story.id)) {
 				return;
 			}
 			if (timersRef.current[story.id]) {
@@ -96,7 +96,7 @@ export const CloudSyncProvider: React.FC = ({children}) => {
 	const queueDelete = React.useCallback(
 		(storyId: string) => {
 			// A review copy was never in the cloud: just forget it.
-			if (reviewCopyOf(storyId)) {
+			if (isReviewCopyId(storyId)) {
 				forgetReviewCopy(storyId);
 				return;
 			}

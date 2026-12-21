@@ -2,7 +2,8 @@ import {IconTrash, IconUpload} from '@tabler/icons';
 import * as React from 'react';
 import {DialogCard} from '../../components/container/dialog-card';
 import {IconButton} from '../../components/control/icon-button';
-import {imagesApiBase} from '../../util/twine-images';
+import {reviewCopyOf} from '../../util/review-copies';
+import {imagesApiBase, markImageChanged} from '../../util/twine-images';
 import {DialogComponentProps} from '../dialogs.types';
 import './image-manager.css';
 
@@ -34,6 +35,12 @@ const THUMB_QUALITIES = [0.8, 0.7, 0.6];
 // Output format for stored images. WebP is ~25-35% smaller than JPEG at equal
 // quality and needs no transparency here; switch to 'image/jpeg' if ever needed.
 const IMAGE_TYPE = 'image/webp';
+
+// The image as it is now: the browser keeps one under the same address for an
+// hour, also after it was replaced.
+function currentUrl(url: string, updated?: string | null): string {
+	return updated ? `${url}?v=${encodeURIComponent(updated)}` : url;
+}
 
 function loadImage(url: string): Promise<HTMLImageElement> {
 	return new Promise((resolve, reject) => {
@@ -131,6 +138,7 @@ async function processImage(
 export const ImageManagerDialog: React.FC<ImageManagerDialogProps> = props => {
 	const {storyId, ...other} = props;
 	const apiBase = imagesApiBase(storyId);
+	const review = reviewCopyOf(storyId);
 	const [images, setImages] = React.useState<StoryImage[]>([]);
 	const [loading, setLoading] = React.useState(true);
 	const [busy, setBusy] = React.useState(false);
@@ -191,6 +199,10 @@ export const ImageManagerDialog: React.FC<ImageManagerDialogProps> = props => {
 					const detail = await res.json().catch(() => ({}));
 					throw new Error(detail.detail || `Upload failed (${res.status})`);
 				}
+
+				const saved = await res.json();
+
+				markImageChanged(storyId, saved.filename);
 			}
 
 			await refresh();
@@ -226,6 +238,8 @@ export const ImageManagerDialog: React.FC<ImageManagerDialogProps> = props => {
 
 				throw new Error(detail.detail || `Delete failed (${res.status})`);
 			}
+
+			markImageChanged(storyId, filename);
 
 			await refresh();
 		} catch (err) {
@@ -269,6 +283,13 @@ export const ImageManagerDialog: React.FC<ImageManagerDialogProps> = props => {
 					type="file"
 				/>
 			</div>
+			{review && (
+				<p className="image-manager-hint">
+					The submission&apos;s pictures, kept with its author&apos;s story. An
+					upload under the same name replaces a picture at once, without Save
+					review.
+				</p>
+			)}
 			{error && <p className="image-manager-error">{error}</p>}
 			<p className="image-manager-hint">
 				Click a filename to copy it as
@@ -282,7 +303,10 @@ export const ImageManagerDialog: React.FC<ImageManagerDialogProps> = props => {
 				<ul className="image-manager-list">
 					{images.map(image => (
 						<li key={image.filename}>
-							<img alt={image.filename} src={image.thumbUrl} />
+							<img
+								alt={image.filename}
+								src={currentUrl(image.thumbUrl, image.updated)}
+							/>
 							<button
 								className="image-manager-name"
 								onClick={() => handleCopy(image.filename)}

@@ -7,8 +7,16 @@
 // wallet and the original story id: their images then come from the author's
 // frozen review stage, and they are never synced to the cloud or submitted.
 //
-// Kept in memory for the session and in localStorage across reloads; storage
-// that can't be read or written only loses the record after a reload.
+// The copy's id says what it is (review-..., newReviewCopyId), so it is never
+// synced, submitted or duplicated even when its mark is lost, and the server
+// refuses to store such an id (backend/routes/stories.py).
+//
+// The marks are kept in localStorage, which every editor tab shares. The
+// Library opens each review in a new tab, so a tab reads the stored marks
+// again before it changes one, and drops what it remembers when another tab
+// writes: with a copy of its own it wiped other tabs' marks, and a story
+// without a mark was uploaded as the reviewer's (until 2026-12-21). Storage
+// that can't be read or written only loses the marks after a reload.
 //
 // A copy also keeps the problems today's story check found in the submission
 // when it was opened (backend get_twine_review_story "checkProblems"): it was
@@ -17,6 +25,8 @@
 // Play and Publish to File refuse it (store/use-publishing.ts) - until a Save
 // review passes the check on the server and clears them.
 
+import {v4 as uuid} from '@lukeed/uuid';
+
 export interface ReviewCopy {
 	owner: string;
 	storyId: string;
@@ -24,10 +34,34 @@ export interface ReviewCopy {
 }
 
 const STORAGE_KEY = 'wudlands-review-copies';
+const ID_PREFIX = 'review-';
 
 let copies: Record<string, ReviewCopy> | null = null;
+/** The last write failed: this tab's marks are newer than the stored ones. */
+let unsaved = false;
 
-function isReviewCopy(value: unknown): value is ReviewCopy {
+/** A local id for a new review copy, recognised without its mark. */
+export function newReviewCopyId(): string {
+	return `${ID_PREFIX}${uuid()}`;
+}
+
+/** Whether a local story is a review copy, its mark lost or not. */
+export function isReviewCopyId(localId: string): boolean {
+	return localId.startsWith(ID_PREFIX) || reviewCopyOf(localId) !== null;
+}
+
+/** What the editor says about a copy whose mark is gone. */
+export const LOST_REVIEW_COPY =
+	'This review copy lost the link to its submission. Open the story again from the Library.';
+
+/** Local ids of review copies nothing links to a submission any more. */
+export function lostReviewCopyIds(localIds: string[]): string[] {
+	return localIds.filter(
+		localId => localId.startsWith(ID_PREFIX) && !reviewCopyOf(localId)
+	);
+}
+
+function isStoredCopy(value: unknown): value is ReviewCopy {
 	const copy = value as ReviewCopy;
 
 	return (
@@ -46,41 +80,58 @@ export function checkedProblems(value: unknown): string[] {
 		: ['This copy has not been checked against today\'s story rules - open it again from the review page.'];
 }
 
-function all(): Record<string, ReviewCopy> {
-	if (!copies) {
-		copies = {};
+function readStored(): Record<string, ReviewCopy> {
+	const found: Record<string, ReviewCopy> = {};
 
-		try {
-			const stored = JSON.parse(
-				window.localStorage.getItem(STORAGE_KEY) || '{}'
-			);
+	try {
+		const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '{}');
 
-			if (stored && typeof stored === 'object') {
-				for (const [localId, value] of Object.entries(stored)) {
-					if (isReviewCopy(value)) {
-						copies[localId] = {
-							owner: value.owner,
-							storyId: value.storyId,
-							problems: checkedProblems(value.problems)
-						};
-					}
+		if (stored && typeof stored === 'object') {
+			for (const [localId, value] of Object.entries(stored)) {
+				if (isStoredCopy(value)) {
+					found[localId] = {
+						owner: value.owner,
+						storyId: value.storyId,
+						problems: checkedProblems(value.problems)
+					};
 				}
 			}
-		} catch {
-			// Unreadable storage: start empty.
 		}
+	} catch {
+		// Unreadable storage: start empty.
+	}
+
+	return found;
+}
+
+function all(): Record<string, ReviewCopy> {
+	if (!copies) {
+		copies = readStored();
 	}
 
 	return copies;
 }
 
-function store(): void {
+/** Changes the marks as they are stored now, other tabs' changes included. */
+function change(edit: (marks: Record<string, ReviewCopy>) => void): void {
+	copies = unsaved ? {...readStored(), ...all()} : readStored();
+	edit(copies);
+
 	try {
-		window.localStorage.setItem(STORAGE_KEY, JSON.stringify(all()));
+		window.localStorage.setItem(STORAGE_KEY, JSON.stringify(copies));
+		unsaved = false;
 	} catch {
 		// Kept in memory for this session.
+		unsaved = true;
 	}
 }
+
+// Another tab changed the marks (key null: it cleared the storage).
+window.addEventListener('storage', event => {
+	if (!unsaved && (event.key === STORAGE_KEY || event.key === null)) {
+		copies = null;
+	}
+});
 
 /** The review copy behind a local story id, or null for an ordinary story. */
 export function reviewCopyOf(localId: string): ReviewCopy | null {
@@ -88,29 +139,28 @@ export function reviewCopyOf(localId: string): ReviewCopy | null {
 }
 
 export function markReviewCopy(localId: string, copy: ReviewCopy): void {
-	all()[localId] = {
-		owner: copy.owner,
-		storyId: copy.storyId,
-		problems: checkedProblems(copy.problems)
-	};
-	store();
+	change(marks => {
+		marks[localId] = {
+			owner: copy.owner,
+			storyId: copy.storyId,
+			problems: checkedProblems(copy.problems)
+		};
+	});
 }
 
 /** A Save review passed the server's check: the copy may run again. */
 export function clearReviewProblems(localId: string): void {
-	const copy = all()[localId];
-
-	if (copy && copy.problems.length > 0) {
-		copy.problems = [];
-		store();
-	}
+	change(marks => {
+		if (marks[localId]) {
+			marks[localId].problems = [];
+		}
+	});
 }
 
 export function forgetReviewCopy(localId: string): void {
-	if (all()[localId]) {
-		delete all()[localId];
-		store();
-	}
+	change(marks => {
+		delete marks[localId];
+	});
 }
 
 /** Local ids of the copies already opened from one submission. */
@@ -123,4 +173,5 @@ export function reviewCopyIds(owner: string, storyId: string): string[] {
 /** Tests only: read localStorage again on next use. */
 export function resetReviewCopies(): void {
 	copies = null;
+	unsaved = false;
 }

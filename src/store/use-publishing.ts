@@ -13,15 +13,26 @@ import {
 } from './story-formats';
 import {storyWithId, useStoriesContext} from './stories';
 import {getAppInfo} from '../util/app-info';
-import {reviewCopyOf} from '../util/review-copies';
+import {
+	isReviewCopyId,
+	LOST_REVIEW_COPY,
+	reviewCopyOf
+} from '../util/review-copies';
 import {checkTestParty} from '../util/test-party';
 
 /**
  * A review copy whose submission fails today's story check doesn't run: its
  * code was never checked against the current rules (util/review-copies.ts).
+ * Nor does one that lost the link to its submission, and so the check's answer.
  */
 export function refuseUncheckedReviewCopy(storyId: string): void {
-	const problems = reviewCopyOf(storyId)?.problems ?? [];
+	const copy = reviewCopyOf(storyId);
+
+	if (!copy && isReviewCopyId(storyId)) {
+		throw new Error(LOST_REVIEW_COPY);
+	}
+
+	const problems = copy?.problems ?? [];
 
 	if (problems.length > 0) {
 		const more =

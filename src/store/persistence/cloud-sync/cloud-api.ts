@@ -1,4 +1,5 @@
 import {Passage, Story} from '../../stories/stories.types';
+import {isReviewCopyId} from '../../../util/review-copies';
 
 export interface CloudStoryMeta {
 	storyId: string;
@@ -119,6 +120,11 @@ export async function cloudGetStory(
 export async function cloudSaveStory(
 	story: Story
 ): Promise<{ok: boolean; storyId: string; sizeBytes: number} | null> {
+	// A reviewer's copy is another author's story: never the reviewer's own.
+	if (isReviewCopyId(story.id)) {
+		return null;
+	}
+
 	const payload = storyToPayload(story);
 	return apiFetch(`/${encodeURIComponent(story.id)}`, {
 		method: 'PUT',

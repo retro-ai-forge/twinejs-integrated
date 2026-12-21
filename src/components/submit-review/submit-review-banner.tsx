@@ -7,7 +7,12 @@ import {
 	ReviewSaveResult
 } from '../../store/persistence/cloud-sync/cloud-api';
 import {platformStoryFormat} from '../../store/story-formats/defaults';
-import {clearReviewProblems, reviewCopyOf} from '../../util/review-copies';
+import {
+	clearReviewProblems,
+	isReviewCopyId,
+	LOST_REVIEW_COPY,
+	reviewCopyOf
+} from '../../util/review-copies';
 import {
 	isTutorialEditor,
 	reportTutorialResult,
@@ -143,6 +148,16 @@ export const SubmitReviewBanner: React.FC<SubmitReviewBannerProps> = props => {
 				owner={review.owner}
 				storyId={review.storyId}
 			/>
+		);
+	}
+
+	// Never a story to submit, also without its mark.
+	if (isReviewCopyId(props.story.id)) {
+		return (
+			<div className="submit-review-banner submit-review-error">
+				<IconX size={16} />
+				<span>{LOST_REVIEW_COPY}</span>
+			</div>
 		);
 	}
 

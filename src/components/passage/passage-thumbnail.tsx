@@ -1,6 +1,10 @@
 import * as React from 'react';
 import {Passage} from '../../store/stories';
-import {firstImageName, imagePublicUrl} from '../../util/twine-images';
+import {
+	firstImageName,
+	imagePublicUrl,
+	onImageChanged
+} from '../../util/twine-images';
 
 export interface PassageThumbnailProps {
 	passage: Passage;
@@ -16,16 +20,28 @@ export const PassageThumbnail: React.FC<PassageThumbnailProps> = ({passage}) => 
 		[passage.text]
 	);
 
+	const [, rerender] = React.useReducer((count: number) => count + 1, 0);
+
+	React.useEffect(
+		() => (thumbName ? onImageChanged(rerender) : undefined),
+		[thumbName]
+	);
+
 	if (!thumbName) {
 		return null;
 	}
 
+	const src = imagePublicUrl(passage.story, thumbName, true);
+
+	// Keyed by its address: one hidden because it was missing shows once it is
+	// uploaded.
 	return (
 		<img
+			key={src}
 			alt=""
 			className="passage-card-thumb"
 			draggable={false}
-			src={imagePublicUrl(passage.story, thumbName, true)}
+			src={src}
 			onError={event => {
 				(event.target as HTMLImageElement).style.display = 'none';
 			}}

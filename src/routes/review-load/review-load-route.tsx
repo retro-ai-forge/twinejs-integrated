@@ -1,12 +1,13 @@
 import * as React from 'react';
 import {Link, useHistory, useParams} from 'react-router-dom';
-import {v4 as uuid} from '@lukeed/uuid';
 import {useStoriesContext} from '../../store/stories';
 import {reviewGetStory} from '../../store/persistence/cloud-sync/cloud-api';
 import {
 	checkedProblems,
 	forgetReviewCopy,
+	lostReviewCopyIds,
 	markReviewCopy,
+	newReviewCopyId,
 	reviewCopyIds
 } from '../../util/review-copies';
 import {reviewCopyStory} from './review-copy-story';
@@ -30,7 +31,8 @@ function refusal(status: number): string {
  * /review/:owner/:storyId - opens a submitted story for a reviewer: loads its
  * frozen review copy, keeps it as a local review copy (util/review-copies.ts)
  * and opens it in the story editor, where Test and Play work as usual.
- * Opening the same submission again replaces the older copy.
+ * Opening the same submission again replaces the older copy; copies that lost
+ * the link to their submission go too, since nothing can be done with them.
  */
 export const ReviewLoadRoute: React.FC = () => {
 	const {owner, storyId} = useParams<{owner: string; storyId: string}>();
@@ -54,7 +56,10 @@ export const ReviewLoadRoute: React.FC = () => {
 				return;
 			}
 
-			const older = reviewCopyIds(owner, storyId);
+			const older = [
+				...reviewCopyIds(owner, storyId),
+				...lostReviewCopyIds(stories.map(story => story.id))
+			];
 
 			for (const oldId of older) {
 				if (stories.some(story => story.id === oldId)) {
@@ -63,7 +68,7 @@ export const ReviewLoadRoute: React.FC = () => {
 				forgetReviewCopy(oldId);
 			}
 
-			const localId = uuid();
+			const localId = newReviewCopyId();
 			const story = reviewCopyStory(
 				result.story,
 				localId,

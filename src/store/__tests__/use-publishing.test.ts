@@ -28,6 +28,12 @@ describe('refuseUncheckedReviewCopy', () => {
 		expect(() => refuseUncheckedReviewCopy('checked')).not.toThrow();
 	});
 
+	it('refuses a review copy that lost the link to its submission', () => {
+		expect(() => refuseUncheckedReviewCopy('review-lost')).toThrow(
+			/lost the link to its submission/
+		);
+	});
+
 	it('refuses a review copy whose submission fails today’s check', () => {
 		markReviewCopy('flagged', {
 			owner: '5Owner',

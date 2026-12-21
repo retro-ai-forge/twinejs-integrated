@@ -2,7 +2,11 @@ import {fireEvent, render, screen} from '@testing-library/react';
 import {axe} from 'jest-axe';
 import * as React from 'react';
 import {useStoriesContext} from '../../../../../store/stories';
-import {FakeStateProvider, StoryInspector} from '../../../../../test-util';
+import {
+	fakeStory,
+	FakeStateProvider,
+	StoryInspector
+} from '../../../../../test-util';
 import {
 	DuplicateStoryButton,
 	DuplicateStoryButtonProps
@@ -48,6 +52,11 @@ describe('<DuplicateStoryButton>', () => {
 
 	it('is disabled if no story is set', () => {
 		renderComponent({story: undefined});
+		expect(screen.getByText('common.duplicate')).toBeDisabled();
+	});
+
+	it("is disabled for a reviewer's copy of a submission", () => {
+		renderComponent({story: {...fakeStory(), id: 'review-1'}});
 		expect(screen.getByText('common.duplicate')).toBeDisabled();
 	});
 
