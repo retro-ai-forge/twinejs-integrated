@@ -5,11 +5,13 @@
 //   src/util/wudlands-runtime.ts   -> build/wudlands-runtime.js   (<<area>>, the platform's CSS layers)
 //   public/story-formats/sugarcube-2.37.3/format.js -> build/format.js
 //
-// TypeScript only translates (no type check). publish.ts imports two editor
-// modules the engine must not take over: i18n (only for archive file names) and
+// TypeScript only translates (no type check). publish.ts imports three editor
+// modules the engine must not take over: i18n (only for archive file names),
 // twine-images (rewrites image names to bucket URLs, which on the server the
-// control layer does in the finished HTML, for the story's stage). Both are
-// replaced by stand-ins in build/stubs.
+// control layer does in the finished HTML, for the story's stage) and
+// review-copies (the browser's marks of a reviewer's copies, kept in
+// localStorage; publish.ts asks it only in publishArchive, which the engine
+// never calls). All three are replaced by stand-ins in build/stubs.
 
 const fs = require('fs');
 const path = require('path');
@@ -51,7 +53,8 @@ fs.rmSync(OUT, {recursive: true, force: true});
 translate('src/util/wudlands-runtime.ts', 'wudlands-runtime.js');
 translate('src/util/publish.ts', 'publish.js', [
 	["from './i18n'", "from './stubs/i18n'"],
-	["from './twine-images'", "from './stubs/twine-images'"]
+	["from './twine-images'", "from './stubs/twine-images'"],
+	["from './review-copies'", "from './stubs/review-copies'"]
 ]);
 
 write(
@@ -63,6 +66,13 @@ write(
 	'// Stand-in for src/util/twine-images.ts: on the server image names stay as\n' +
 		'// written; the control layer rewrites them in the finished HTML.\n' +
 		'exports.rewriteImgMacros = text => text;\n'
+);
+
+write(
+	'stubs/review-copies.js',
+	"// Stand-in for src/util/review-copies.ts: the browser's marks of a reviewer's\n" +
+		"// copies live in the editor's localStorage; on the server no story is one.\n" +
+		'exports.isReviewCopyId = () => false;\n'
 );
 
 fs.copyFileSync(
