@@ -153,7 +153,7 @@ describe('a submission a reviewer changed', () => {
 				? {ok: true, owner: '5Me', warnings: []}
 				: {ok: false, status: 'reviewerEdited', reviewChanges: CHANGES};
 		await show(own());
-		await click('Submit for review');
+		await click('Submit again');
 		expect(screen.getByText(/Not submitted: .* a reviewer's changes to Start, 1 image$/)).toBeInTheDocument();
 		expect(screen.getByRole('button', {name: 'Load their version'})).toBeInTheDocument();
 		await click('Submit mine anyway');

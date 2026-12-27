@@ -87,6 +87,8 @@ export interface Submission {
 	hasTestParty: boolean;
 	/** Its 7 days of grace are over: the author can no longer change it. */
 	graceOver: boolean;
+	/** When those 7 days end (UTC ISO time), for the bar's "5 days left". */
+	graceEnds: string | null;
 	/** The caller may play it on the server: its author in the 7 days, or a reviewer. */
 	mayTest: boolean;
 	/** What reviewers changed in it that its author hasn't loaded. */
@@ -100,22 +102,14 @@ export interface Submission {
  * server, in a new tab (the app's tale page, /tale/test/{owner}/{storyId}),
  * played by its test party as players would get it. Its author plays it only
  * in the 7 days of grace, while they may still change it; after them only the
- * reviewers do. Without a test party there is none, and the bar says how to
- * add one.
+ * reviewers do (the bar's own line says the 7 days are over). Without a test
+ * party there is none, and the bar says how to add one.
  */
 export const PlayOnServer: React.FC<{submission: Submission | null}> = ({
 	submission
 }) => {
-	if (!submission || !submission.submitted) {
+	if (!submission || !submission.submitted || !submission.mayTest) {
 		return null;
-	}
-
-	if (!submission.mayTest) {
-		return (
-			<span className="submit-review-format-note">
-				The 7 days of grace are over: only the reviewers play it on the server now
-			</span>
-		);
 	}
 
 	if (!submission.hasTestParty) {
@@ -141,6 +135,43 @@ export const PlayOnServer: React.FC<{submission: Submission | null}> = ({
 		</a>
 	);
 };
+
+/**
+ * The time a submission may still be submitted again, short: "5 days left",
+ * in its last day "13 hours left", in its last hour "20 minutes left".
+ */
+export function timeLeft(ms: number): string {
+	const minute = 60 * 1000;
+	const hour = 60 * minute;
+	const day = 24 * hour;
+	const [count, unit] =
+		ms >= day
+			? [Math.round(ms / day), 'day']
+			: ms >= hour
+			? [Math.ceil(ms / hour), 'hour']
+			: [Math.max(1, Math.ceil(ms / minute)), 'minute'];
+
+	return `${count} ${unit}${count === 1 ? '' : 's'} left`;
+}
+
+/** Now, again every minute while `active`: the countdown never needs seconds. */
+function useMinuteClock(active: boolean): number {
+	const [now, setNow] = React.useState(() => Date.now());
+
+	React.useEffect(() => {
+		if (!active) {
+			return;
+		}
+
+		setNow(Date.now());
+
+		const timer = window.setInterval(() => setNow(Date.now()), 60 * 1000);
+
+		return () => window.clearInterval(timer);
+	}, [active]);
+
+	return now;
+}
 
 /**
  * The submit bar, or for a reviewer's copy of a submission (opened through
@@ -463,40 +494,50 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 	const {load, loading} = useLoadVersion(story);
 	const rampRef = React.useRef<number>();
 
-	// Whether the story waits for review or is live: the bar then offers Play on
-	// server, and to load what reviewers changed or the live version.
-	React.useEffect(() => {
-		if (typeof fetch !== 'function') {
-			return;
-		}
+	// Whether the story waits for review, until when it may be submitted again,
+	// or is live: the bar then offers Submit again and Play on server, and to
+	// load what reviewers changed or the live version. Read again after a
+	// refused submit (409), which says the 7 days ran out or it went live.
+	const loadSubmission = React.useCallback(
+		(isCancelled: () => boolean = () => false) => {
+			if (typeof fetch !== 'function') {
+				return;
+			}
 
+			fetch(
+				`/api/auth/me/twine-stories/${encodeURIComponent(story.id)}/submission`,
+				{credentials: 'include', headers: accountHeaders()}
+			)
+				.then(res => (res.ok ? res.json() : null))
+				.then(data => {
+					if (!isCancelled() && data && typeof data.owner === 'string') {
+						setSubmission({
+							owner: data.owner,
+							storyId: story.id,
+							submitted: data.submitted === true,
+							hasTestParty: data.hasTestParty === true,
+							graceOver: data.graceOver === true,
+							graceEnds: typeof data.graceEnds === 'string' ? data.graceEnds : null,
+							mayTest: data.mayTest === true,
+							reviewChanges: data.reviewChanges ?? null,
+							live: data.live === true
+						});
+					}
+				})
+				.catch(() => {});
+		},
+		[story.id]
+	);
+
+	React.useEffect(() => {
 		let cancelled = false;
 
-		fetch(
-			`/api/auth/me/twine-stories/${encodeURIComponent(story.id)}/submission`,
-			{credentials: 'include', headers: accountHeaders()}
-		)
-			.then(res => (res.ok ? res.json() : null))
-			.then(data => {
-				if (!cancelled && data && typeof data.owner === 'string') {
-					setSubmission({
-						owner: data.owner,
-						storyId: story.id,
-						submitted: data.submitted === true,
-						hasTestParty: data.hasTestParty === true,
-						graceOver: data.graceOver === true,
-						mayTest: data.mayTest === true,
-						reviewChanges: data.reviewChanges ?? null,
-						live: data.live === true
-					});
-				}
-			})
-			.catch(() => {});
+		loadSubmission(() => cancelled);
 
 		return () => {
 			cancelled = true;
 		};
-	}, [story.id]);
+	}, [loadSubmission]);
 
 	// The server accepts only the platform's SugarCube (the app's backend/story_rules/).
 	const formatLabel = `${platformStoryFormat.name} ${platformStoryFormat.version}`;
@@ -617,6 +658,7 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 						submitted: true,
 						hasTestParty: data.hasTestParty === true,
 						graceOver: false,
+						graceEnds: typeof data.graceEnds === 'string' ? data.graceEnds : null,
 						mayTest: true,
 						reviewChanges: null,
 						live: false
@@ -635,6 +677,11 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 			} else {
 				setResult({errorMessage: data.detail || 'Submit failed'});
 				setState('error');
+
+				if (res.status === 409) {
+					// The 7 days ran out, or it went live: the bar follows.
+					loadSubmission();
+				}
 			}
 		} catch {
 			setResult({errorMessage: 'Network error'});
@@ -656,6 +703,31 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 	const isWorking = state === 'saving' || state === 'submitting' || loading;
 	const changes = submission?.reviewChanges ?? null;
 	const live = submission?.live === true;
+	// Waiting for review: in its 7 days it may be submitted again, after them
+	// the server refuses a submit (also when they run out while this is open).
+	const waiting = submission?.submitted === true;
+	const graceEnd = submission?.graceEnds ? Date.parse(submission.graceEnds) : NaN;
+	const now = useMinuteClock(waiting && !Number.isNaN(graceEnd));
+	const graceOver =
+		waiting && (submission!.graceOver || (!Number.isNaN(graceEnd) && now >= graceEnd));
+	const left =
+		waiting && !graceOver && !Number.isNaN(graceEnd) ? timeLeft(graceEnd - now) : null;
+	// Always there while a submit can go through, also right after one.
+	const submitButton = !live && !graceOver && (
+		<button
+			className="submit-review-btn"
+			onClick={() => handleSubmit()}
+			disabled={isWorking}
+		>
+			{state === 'saving'
+				? 'Saving…'
+				: state === 'submitting'
+				? 'Submitting…'
+				: waiting
+				? 'Submit again'
+				: 'Submit for review'}
+		</button>
+	);
 	const loadButton = (changes || live) && (
 		<button
 			className="submit-review-btn"
@@ -671,7 +743,8 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 			{state === 'submitted' ? (
 				<>
 					<IconCheck size={16} />
-					<span>Submitted for review</span>
+					<span>Submitted for review{left ? ` · ${left}` : ''}</span>
+					{submitButton}
 					<PlayOnServer submission={submission} />
 				</>
 			) : state === 'warnings' ? (
@@ -687,6 +760,7 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 					>
 						Details
 					</button>
+					{submitButton}
 					<PlayOnServer submission={submission} />
 				</>
 			) : state === 'reviewerEdited' && changes ? (
@@ -772,30 +846,24 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 					<span>
 						{notice ||
 							(changes
-								? `A reviewer changed ${changesText(changes)}`
+								? `A reviewer changed ${changesText(changes)}${
+										graceOver ? ' · it waits for the reviewers' : ''
+								  }`
 								: live
 								? 'This story is live. Changes go out as a duplicate.'
+								: graceOver
+								? 'The 7 days of grace are over: it waits for the reviewers'
+								: waiting
+								? `Waiting for review${left ? ` · ${left}` : ''}`
 								: story.name)}
 					</span>
 					{loadButton}
-					{!isSugarCube && (
+					{!isSugarCube && !graceOver && (
 						<span className="submit-review-format-note">
 							({formatLabel} only)
 						</span>
 					)}
-					{!live && (
-						<button
-							className="submit-review-btn"
-							onClick={() => handleSubmit()}
-							disabled={isWorking}
-						>
-							{state === 'saving'
-								? 'Saving…'
-								: state === 'submitting'
-								? 'Submitting…'
-								: 'Submit for review'}
-						</button>
-					)}
+					{submitButton}
 					<PlayOnServer submission={submission} />
 				</>
 			)}

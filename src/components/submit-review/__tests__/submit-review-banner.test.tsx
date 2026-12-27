@@ -2,7 +2,7 @@ import {act, fireEvent, render, screen} from '@testing-library/react';
 import * as React from 'react';
 import {cloudSaveStory} from '../../../store/persistence/cloud-sync/cloud-api';
 import {fakeStory} from '../../../test-util';
-import {SubmitReviewBanner} from '../submit-review-banner';
+import {SubmitReviewBanner, timeLeft} from '../submit-review-banner';
 
 jest.mock('../../../store/persistence/cloud-sync/cloud-api');
 
@@ -17,6 +17,26 @@ function answer(status: number, body: object) {
 		Promise.resolve({status, json: () => Promise.resolve(body)})
 	);
 }
+
+// Each request answered by how its address ends (no answer: 404); an answer
+// may be a function, to change between calls, and set its own status.
+function answers(byEnd: Record<string, object | (() => object)>) {
+	(global as any).fetch = jest.fn((url: string) => {
+		const found = Object.entries(byEnd).find(([end]) => url.endsWith(end));
+		const body = found ? (typeof found[1] === 'function' ? found[1]() : found[1]) : {};
+		const status = found ? (body as any).status ?? 200 : 404;
+
+		return Promise.resolve({
+			ok: status < 400,
+			status,
+			json: () => Promise.resolve(body)
+		});
+	});
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+const inMs = (ms: number) => new Date(Date.now() + ms).toISOString();
+const sugarCube = () => ({...fakeStory(), storyFormat: 'SugarCube', storyFormatVersion: '2.37.3'});
 
 describe('<SubmitReviewBanner>', () => {
 	beforeEach(() => {
@@ -152,19 +172,6 @@ describe('a step check in the bar', () => {
 });
 
 describe('Play on server', () => {
-	// Each request answered by how its address ends (no answer: 404).
-	function answers(byEnd: Record<string, object>) {
-		(global as any).fetch = jest.fn((url: string) => {
-			const found = Object.entries(byEnd).find(([end]) => url.endsWith(end));
-
-			return Promise.resolve({
-				ok: !!found,
-				status: found ? 200 : 404,
-				json: () => Promise.resolve(found ? found[1] : {})
-			});
-		});
-	}
-
 	// In its 7 days of grace unless told otherwise: its author may play it.
 	const submission = (story: {id: string}, more: object) => ({
 		'/submission': {
@@ -219,11 +226,11 @@ describe('Play on server', () => {
 		);
 		render(<SubmitReviewBanner story={story} />);
 		expect(
-			await screen.findByText(
-				'The 7 days of grace are over: only the reviewers play it on the server now'
-			)
+			await screen.findByText('The 7 days of grace are over: it waits for the reviewers')
 		).toBeInTheDocument();
 		expect(screen.queryByRole('link')).toBeNull();
+		// The server would refuse it.
+		expect(screen.queryByRole('button', {name: /Submit/})).toBeNull();
 	});
 
 	it('after the 7 days a reviewer who wrote it adds a party with Save review', async () => {
@@ -277,5 +284,133 @@ describe('Play on server', () => {
 			`/tale/test/5Owner/${encodeURIComponent(story.id)}`
 		);
 		jest.useRealTimers();
+	});
+});
+
+describe('where the submission stands', () => {
+	beforeEach(() => {
+		saveMock.mockResolvedValue({ok: true, storyId: 'x', sizeBytes: 1});
+	});
+
+	afterEach(() => jest.useRealTimers());
+
+	const waiting = (more: object = {}) => ({
+		owner: '5Owner',
+		submitted: true,
+		hasTestParty: true,
+		graceOver: false,
+		mayTest: true,
+		graceEnds: inMs(5 * DAY - 1000),
+		...more
+	});
+
+	async function submit() {
+		jest.useFakeTimers();
+		await act(async () => {
+			fireEvent.click(screen.getByRole('button', {name: /^Submit/}));
+		});
+		await act(async () => {
+			jest.runOnlyPendingTimers();
+		});
+	}
+
+	it('says the time left and offers to submit again in the 7 days', async () => {
+		answers({'/submission': waiting()});
+		render(<SubmitReviewBanner story={sugarCube()} />);
+		expect(await screen.findByText('Waiting for review · 5 days left')).toBeInTheDocument();
+		expect(screen.getByRole('button', {name: 'Submit again'})).toBeInTheDocument();
+		expect(screen.getByRole('link', {name: 'Play on server ↗'})).toBeInTheDocument();
+	});
+
+	it('keeps Submit after a submit, for the next change', async () => {
+		answers({'/submit': {ok: true, warnings: [], owner: '5Owner', hasTestParty: true, graceEnds: inMs(7 * DAY)}});
+		render(<SubmitReviewBanner story={sugarCube()} />);
+		await submit();
+		expect(screen.getByText('Submitted for review · 7 days left')).toBeInTheDocument();
+		await act(async () => {
+			fireEvent.click(screen.getByRole('button', {name: 'Submit again'}));
+		});
+		expect(
+			((global as any).fetch as jest.Mock).mock.calls.filter(([url]) => url.endsWith('/submit'))
+		).toHaveLength(2);
+	});
+
+	it('keeps Submit after a submit with warnings too', async () => {
+		answers({'/submit': {ok: true, warnings: ['one'], owner: '5Owner', hasTestParty: true, graceEnds: inMs(7 * DAY)}});
+		render(<SubmitReviewBanner story={sugarCube()} />);
+		await submit();
+		expect(screen.getByText(/Submitted with 1 warning/)).toBeInTheDocument();
+		expect(screen.getByRole('button', {name: 'Submit again'})).toBeInTheDocument();
+	});
+
+	it('takes Submit away when the 7 days run out while it is open', async () => {
+		jest.useFakeTimers();
+		answers({'/submission': waiting({graceEnds: inMs(30 * 1000)})});
+		render(<SubmitReviewBanner story={sugarCube()} />);
+		await act(async () => {});
+		expect(screen.getByText('Waiting for review · 1 minute left')).toBeInTheDocument();
+		await act(async () => {
+			jest.advanceTimersByTime(60 * 1000);
+		});
+		expect(
+			screen.getByText('The 7 days of grace are over: it waits for the reviewers')
+		).toBeInTheDocument();
+		expect(screen.queryByRole('button', {name: /Submit/})).toBeNull();
+	});
+
+	it('reads the submission again when the server refuses a submit', async () => {
+		let graceOver = false;
+
+		answers({
+			'/submission': () => waiting(graceOver ? {graceOver: true, mayTest: false} : {}),
+			'/submit': () => {
+				graceOver = true;
+				return {status: 409, detail: 'Review window closed — this story is locked until it has been reviewed'};
+			}
+		});
+		render(<SubmitReviewBanner story={sugarCube()} />);
+		await screen.findByText('Waiting for review · 5 days left');
+		await submit();
+		expect(screen.getByText(/^Review window closed/)).toBeInTheDocument();
+		await act(async () => {
+			fireEvent.click(screen.getByRole('button', {name: 'Retry'}));
+		});
+		expect(
+			screen.getByText('The 7 days of grace are over: it waits for the reviewers')
+		).toBeInTheDocument();
+		expect(screen.queryByRole('button', {name: /Submit/})).toBeNull();
+	});
+
+	it('says what a reviewer changed after the 7 days, with nothing to submit', async () => {
+		answers({
+			'/submission': waiting({
+				graceOver: true,
+				mayTest: false,
+				reviewChanges: {edit: 'e1', scenes: ['Start'], images: []}
+			})
+		});
+		render(<SubmitReviewBanner story={sugarCube()} />);
+		expect(
+			await screen.findByText('A reviewer changed Start · it waits for the reviewers')
+		).toBeInTheDocument();
+		expect(screen.getByRole('button', {name: 'Load their version'})).toBeInTheDocument();
+		expect(screen.queryByRole('button', {name: /Submit/})).toBeNull();
+	});
+});
+
+describe('timeLeft', () => {
+	const HOUR = 60 * 60 * 1000;
+
+	it.each([
+		[7 * DAY - 5000, '7 days left'],
+		[5 * DAY, '5 days left'],
+		[DAY + HOUR, '1 day left'],
+		[DAY - 1, '24 hours left'],
+		[13 * HOUR - 60 * 1000, '13 hours left'],
+		[HOUR, '1 hour left'],
+		[20 * 60 * 1000, '20 minutes left'],
+		[1000, '1 minute left']
+	])('%d ms is "%s"', (ms, text) => {
+		expect(timeLeft(ms)).toBe(text);
 	});
 });
