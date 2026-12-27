@@ -1,5 +1,11 @@
 import * as React from 'react';
-import {IconSend, IconCheck, IconX, IconAlertTriangle} from '@tabler/icons';
+import {
+	IconAlertTriangle,
+	IconCheck,
+	IconDeviceFloppy,
+	IconSend,
+	IconX
+} from '@tabler/icons';
 import {Story} from '../../store/stories';
 import {
 	cloudSaveStory,
@@ -153,6 +159,70 @@ export function timeLeft(ms: number): string {
 
 	return `${count} ${unit}${count === 1 ? '' : 's'} left`;
 }
+
+/**
+ * The bar's progress while the server works: it ramps to 95% over an
+ * estimate, then holds until the answer, which takes it to 100% and away.
+ */
+function useProgressRamp() {
+	const [showing, setShowing] = React.useState(false);
+	const [progress, setProgress] = React.useState(0);
+	const ramp = React.useRef<number>();
+
+	React.useEffect(
+		() => () => {
+			if (ramp.current) {
+				cancelAnimationFrame(ramp.current);
+			}
+		},
+		[]
+	);
+
+	function start(estimateMs: number) {
+		setProgress(0);
+		setShowing(true);
+
+		const begun = performance.now();
+		const tick = () => {
+			const pct = Math.min(95, ((performance.now() - begun) / estimateMs) * 95);
+
+			setProgress(pct);
+
+			if (pct < 95) {
+				ramp.current = requestAnimationFrame(tick);
+			}
+		};
+
+		ramp.current = requestAnimationFrame(tick);
+	}
+
+	function finish() {
+		if (ramp.current) {
+			cancelAnimationFrame(ramp.current);
+		}
+
+		setProgress(100);
+		window.setTimeout(() => setShowing(false), 400);
+	}
+
+	return {showing, progress, start, finish};
+}
+
+/** The small bar inside the pill, with its percentage. */
+const ProgressMini: React.FC<{progress: number}> = ({progress}) => (
+	<>
+		<span
+			className="submit-freeze-barmini"
+			role="progressbar"
+			aria-valuemin={0}
+			aria-valuemax={100}
+			aria-valuenow={Math.round(progress)}
+		>
+			<span className="submit-freeze-fillmini" style={{width: `${progress}%`}} />
+		</span>
+		<span className="submit-freeze-pctmini">{Math.round(progress)}%</span>
+	</>
+);
 
 /** Now, again every minute while `active`: the countdown never needs seconds. */
 function useMinuteClock(active: boolean): number {
@@ -346,7 +416,6 @@ export const TutorialCheckBanner: React.FC<SubmitReviewBannerProps> = ({story}) 
 
 type ReviewSaveState =
 	| 'idle'
-	| 'saving'
 	| 'saved'
 	| 'warnings'
 	| 'reviewerEdited'
@@ -376,14 +445,24 @@ const ReviewSaveBanner: React.FC<{
 	const [problems, setProblems] = React.useState<string[]>(
 		() => reviewCopyOf(story.id)?.problems ?? []
 	);
+	// While a save runs the bar shows its progress, as a submit does, instead
+	// of the opening words; the answer then sets its colour.
+	const saving = useProgressRamp();
 
 	async function handleSave(replaceReviewEdit?: string) {
-		setState('saving');
+		// The server checks the story as on a submit; no images are copied.
+		saving.start(MIN_ESTIMATE_MS);
 
-		const saved = await reviewSaveStory(owner, storyId, story, {
-			baseEdit: reviewCopyOf(story.id)?.edit ?? null,
-			replaceReviewEdit
-		});
+		let saved: ReviewSaveResult;
+
+		try {
+			saved = await reviewSaveStory(owner, storyId, story, {
+				baseEdit: reviewCopyOf(story.id)?.edit ?? null,
+				replaceReviewEdit
+			});
+		} finally {
+			saving.finish();
+		}
 
 		setResult(saved);
 
@@ -415,6 +494,16 @@ const ReviewSaveBanner: React.FC<{
 			: state === 'rejected' || state === 'error' || unchecked
 			? 'submit-review-banner submit-review-error'
 			: 'submit-review-banner submit-review-warn';
+
+	if (saving.showing) {
+		return (
+			<div className="submit-review-banner">
+				<IconDeviceFloppy size={16} />
+				<span>Saving review…</span>
+				<ProgressMini progress={saving.progress} />
+			</div>
+		);
+	}
 
 	return (
 		<div className={bannerClass}>
@@ -471,13 +560,8 @@ const ReviewSaveBanner: React.FC<{
 						state === 'reviewerEdited' ? result.reviewChanges?.edit : undefined
 					)
 				}
-				disabled={state === 'saving'}
 			>
-				{state === 'saving'
-					? 'Saving…'
-					: state === 'reviewerEdited'
-					? 'Save mine anyway'
-					: 'Save review'}
+				{state === 'reviewerEdited' ? 'Save mine anyway' : 'Save review'}
 			</button>
 		</div>
 	);
@@ -486,13 +570,12 @@ const ReviewSaveBanner: React.FC<{
 const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 	const [state, setState] = React.useState<SubmitState>('idle');
 	const [result, setResult] = React.useState<SubmitResult>({});
-	const [freezing, setFreezing] = React.useState(false);
-	const [progress, setProgress] = React.useState(0);
+	// Blocking: the bar's progress replaces it until the submit has an answer.
+	const freezing = useProgressRamp();
 	const [imageCount, setImageCount] = React.useState(0);
 	const [submission, setSubmission] = React.useState<Submission | null>(null);
 	const [notice, setNotice] = React.useState('');
 	const {load, loading} = useLoadVersion(story);
-	const rampRef = React.useRef<number>();
 
 	// Whether the story waits for review, until when it may be submitted again,
 	// or is live: the bar then offers Submit again and Play on server, and to
@@ -545,45 +628,10 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 		story.storyFormat === platformStoryFormat.name &&
 		story.storyFormatVersion === platformStoryFormat.version;
 
-	React.useEffect(
-		() => () => {
-			if (rampRef.current) {
-				cancelAnimationFrame(rampRef.current);
-			}
-		},
-		[]
-	);
-
-	// Blocking overlay: ramp the bar to 95% over the estimate, then hold until
-	// the real request finishes (finishProgress takes it to 100% and hides it).
+	// The estimate grows with the images the server copies to the review stage.
 	function startProgress(count: number) {
 		setImageCount(count);
-		setProgress(0);
-		setFreezing(true);
-
-		const estimate = Math.max(MIN_ESTIMATE_MS, count * MS_PER_IMAGE);
-		const start = performance.now();
-
-		const tick = () => {
-			const pct = Math.min(95, ((performance.now() - start) / estimate) * 95);
-
-			setProgress(pct);
-
-			if (pct < 95) {
-				rampRef.current = requestAnimationFrame(tick);
-			}
-		};
-
-		rampRef.current = requestAnimationFrame(tick);
-	}
-
-	function finishProgress() {
-		if (rampRef.current) {
-			cancelAnimationFrame(rampRef.current);
-		}
-
-		setProgress(100);
-		window.setTimeout(() => setFreezing(false), 400);
+		freezing.start(Math.max(MIN_ESTIMATE_MS, count * MS_PER_IMAGE));
 	}
 
 	async function handleLoad() {
@@ -687,7 +735,7 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 			setResult({errorMessage: 'Network error'});
 			setState('error');
 		} finally {
-			finishProgress();
+			freezing.finish();
 		}
 	}
 
@@ -820,7 +868,7 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 						Retry
 					</button>
 				</>
-			) : freezing ? (
+			) : freezing.showing ? (
 				<>
 					<IconSend size={16} />
 					<span>
@@ -830,15 +878,7 @@ const SubmitBanner: React.FC<SubmitReviewBannerProps> = ({story}) => {
 							  }…`
 							: 'Submitting…'}
 					</span>
-					<span className="submit-freeze-barmini">
-						<span
-							className="submit-freeze-fillmini"
-							style={{width: `${progress}%`}}
-						/>
-					</span>
-					<span className="submit-freeze-pctmini">
-						{Math.round(progress)}%
-					</span>
+					<ProgressMini progress={freezing.progress} />
 				</>
 			) : (
 				<>

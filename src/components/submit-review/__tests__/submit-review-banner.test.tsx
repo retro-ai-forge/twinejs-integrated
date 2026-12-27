@@ -1,7 +1,11 @@
 import {act, fireEvent, render, screen} from '@testing-library/react';
 import * as React from 'react';
-import {cloudSaveStory} from '../../../store/persistence/cloud-sync/cloud-api';
+import {
+	cloudSaveStory,
+	reviewSaveStory
+} from '../../../store/persistence/cloud-sync/cloud-api';
 import {fakeStory} from '../../../test-util';
+import {markReviewCopy, resetReviewCopies} from '../../../util/review-copies';
 import {SubmitReviewBanner, timeLeft} from '../submit-review-banner';
 
 jest.mock('../../../store/persistence/cloud-sync/cloud-api');
@@ -395,6 +399,57 @@ describe('where the submission stands', () => {
 		).toBeInTheDocument();
 		expect(screen.getByRole('button', {name: 'Load their version'})).toBeInTheDocument();
 		expect(screen.queryByRole('button', {name: /Submit/})).toBeNull();
+	});
+});
+
+describe("a reviewer's Save review", () => {
+	const reviewSaveMock = reviewSaveStory as jest.Mock;
+
+	beforeEach(() => {
+		window.localStorage.clear();
+		resetReviewCopies();
+		markReviewCopy('review-1', {
+			owner: '5Owner',
+			storyId: 's',
+			problems: [],
+			edit: 'e0',
+			authorMayChange: false
+		});
+	});
+
+	afterEach(() => jest.useRealTimers());
+
+	it('shows its progress while saving, then the answer, never the opening words', async () => {
+		jest.useFakeTimers();
+
+		const {container} = render(
+			<SubmitReviewBanner story={{...fakeStory(), id: 'review-1'}} />
+		);
+		const bar = () => container.firstChild as HTMLElement;
+
+		for (const edit of ['e1', 'e2']) {
+			let answerSave!: (saved: object) => void;
+
+			reviewSaveMock.mockImplementationOnce(
+				() => new Promise(resolve => (answerSave = resolve))
+			);
+			await act(async () => {
+				fireEvent.click(screen.getByRole('button', {name: 'Save review'}));
+			});
+			// A progress bar in the plain colour, as a submit's: not the opening orange.
+			expect(screen.getByText('Saving review…')).toBeInTheDocument();
+			expect(screen.getByRole('progressbar')).toBeInTheDocument();
+			expect(bar()).not.toHaveClass('submit-review-warn');
+			expect(screen.queryByText(/Never synced/)).toBeNull();
+			expect(screen.queryByRole('button')).toBeNull();
+
+			await act(async () => answerSave({ok: true, status: 200, edit}));
+			await act(async () => {
+				jest.advanceTimersByTime(400);
+			});
+			expect(bar()).toHaveClass('submit-review-submitted');
+			expect(screen.getByText(/^Review saved/)).toBeInTheDocument();
+		}
 	});
 });
 

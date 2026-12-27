@@ -193,9 +193,10 @@ describe('a reviewer saving', () => {
 		expect(screen.getByText(/Its author may still submit again/)).toBeInTheDocument();
 		await click('Save review');
 		expect(calls[0].body).toMatchObject({baseEdit: 'e0'});
-		expect(screen.getByText(/Not saved: .* another reviewer's changes to Start$/)).toBeInTheDocument();
+		// After the save's progress bar.
+		expect(await screen.findByText(/Not saved: .* another reviewer's changes to Start$/)).toBeInTheDocument();
 		await click('Save mine anyway');
-		expect(screen.getByText(/Review saved - its author is told/)).toBeInTheDocument();
+		expect(await screen.findByText(/Review saved - its author is told/)).toBeInTheDocument();
 		// The next save knows of this one.
 		expect(reviewCopyOf('review-1')!.edit).toBe('e2');
 	});
