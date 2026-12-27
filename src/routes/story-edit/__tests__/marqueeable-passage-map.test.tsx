@@ -44,8 +44,11 @@ describe('<MarqueeablePassageMap>', () => {
 				startPassageId={story.passages[0].id}
 				tagColors={{}}
 				tagDisplay="color"
-				visibleZoom={story.zoom}
-				zoom={story.zoom}
+				// Not the fake story's random zoom: the selection is divided by it,
+				// and below about 0.067 (one run in 15) it missed the passage at 50
+				// and caught the one at 5000. The editor never zooms out that far.
+				visibleZoom={1}
+				zoom={1}
 				{...props}
 			/>
 		);
@@ -113,6 +116,24 @@ describe('<MarqueeablePassageMap>', () => {
 		expect(
 			screen.getByTestId(`mock-passage-${passages[1].id}`).dataset.selected
 		).toBe('true');
+	});
+
+	it('scales the selection by the zoom', () => {
+		// The mock selects 10-110 across and 10-160 down on screen: at half
+		// zoom that is 20-220 and 20-320 on the map.
+		const passages = [
+			fakePassage({selected: false, top: 300, left: 200}),
+			fakePassage({selected: false, top: 330, left: 230})
+		];
+
+		renderComponent({passages, visibleZoom: 0.5, zoom: 0.5});
+		fireEvent.click(screen.getByText('onTemporarySelectRect'));
+		expect(
+			screen.getByTestId(`mock-passage-${passages[0].id}`).dataset.selected
+		).toBe('true');
+		expect(
+			screen.getByTestId(`mock-passage-${passages[1].id}`).dataset.selected
+		).toBe('false');
 	});
 
 	it('returns to the outer passage state after a user drag', () => {
