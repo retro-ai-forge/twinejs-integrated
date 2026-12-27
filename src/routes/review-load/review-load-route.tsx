@@ -82,7 +82,8 @@ export const ReviewLoadRoute: React.FC = () => {
 				storyId,
 				problems: checkedProblems(result.story.checkProblems),
 				edit: result.story.edit ?? undefined,
-				authorMayChange: result.story.graceOver === false
+				authorMayChange: result.story.graceOver === false,
+				hasTestParty: result.story.hasTestParty === true
 			});
 			dispatch({type: 'createStory', props: story});
 			history.replace(`/stories/${localId}`);

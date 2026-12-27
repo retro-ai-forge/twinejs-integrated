@@ -242,6 +242,8 @@ export interface ReviewStory extends CloudStoryFull {
 	edit?: string | null;
 	/** Its author's 7 days are over: only reviewers change it now. */
 	graceOver?: boolean;
+	/** It has a test party: the review bar's Play on server plays it. */
+	hasTestParty?: boolean;
 }
 
 export type ReviewStoryResult =
@@ -288,6 +290,8 @@ export interface ReviewSaveResult {
 	edit?: string;
 	/** Not saved: another reviewer changed these since the copy was opened. */
 	reviewChanges?: ReviewChanges;
+	/** Saved: the saved version has a test party, to play on the server. */
+	hasTestParty?: boolean;
 }
 
 /**
@@ -327,7 +331,8 @@ export async function reviewSaveStory(
 			errors: data.errors,
 			warnings: data.warnings,
 			edit: data.edit,
-			reviewChanges: data.reviewChanges
+			reviewChanges: data.reviewChanges,
+			hasTestParty: data.hasTestParty
 		};
 	} catch {
 		return {ok: false, status: 0};

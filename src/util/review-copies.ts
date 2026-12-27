@@ -35,6 +35,8 @@ export interface ReviewCopy {
 	edit?: string;
 	/** Its author may still submit again: their 7 days run. */
 	authorMayChange?: boolean;
+	/** The version saved on the server has a test party: Play on server plays it. */
+	hasTestParty?: boolean;
 }
 
 const STORAGE_KEY = 'wudlands-review-copies';
@@ -91,7 +93,8 @@ function kept(copy: ReviewCopy): ReviewCopy {
 		storyId: copy.storyId,
 		problems: checkedProblems(copy.problems),
 		...(typeof copy.edit === 'string' ? {edit: copy.edit} : {}),
-		...(copy.authorMayChange === true ? {authorMayChange: true} : {})
+		...(copy.authorMayChange === true ? {authorMayChange: true} : {}),
+		...(copy.hasTestParty === true ? {hasTestParty: true} : {})
 	};
 }
 
@@ -159,13 +162,18 @@ export function markReviewCopy(localId: string, copy: ReviewCopy): void {
  * A Save review passed the server's check: the copy may run again, and knows
  * of the submission's changes up to its own (`edit`).
  */
-export function reviewSaved(localId: string, edit?: string): void {
+export function reviewSaved(
+	localId: string,
+	edit?: string,
+	hasTestParty?: boolean
+): void {
 	change(marks => {
 		if (marks[localId]) {
 			marks[localId] = kept({
 				...marks[localId],
 				problems: [],
-				edit: edit ?? marks[localId].edit
+				edit: edit ?? marks[localId].edit,
+				hasTestParty: hasTestParty ?? marks[localId].hasTestParty
 			});
 		}
 	});

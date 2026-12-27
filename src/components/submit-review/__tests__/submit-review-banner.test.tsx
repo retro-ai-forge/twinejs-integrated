@@ -419,6 +419,48 @@ describe("a reviewer's Save review", () => {
 
 	afterEach(() => jest.useRealTimers());
 
+	it('plays the saved version on the server when it has a test party', () => {
+		markReviewCopy('review-1', {
+			owner: '5Owner',
+			storyId: 's',
+			problems: [],
+			edit: 'e0',
+			hasTestParty: true
+		});
+		render(<SubmitReviewBanner story={{...fakeStory(), id: 'review-1'}} />);
+
+		const link = screen.getByRole('link', {name: 'Play on server ↗'});
+
+		expect(link).toHaveAttribute('href', '/tale/test/5Owner/s');
+		expect(link).toHaveAttribute('target', '_blank');
+	});
+
+	it('says how to get a test party, and offers it once a Save review stored one', async () => {
+		jest.useFakeTimers();
+		render(<SubmitReviewBanner story={{...fakeStory(), id: 'review-1'}} />);
+		expect(screen.queryByRole('link')).toBeNull();
+		expect(
+			screen.getByText('No test party: add TestCharacters and Save review')
+		).toBeInTheDocument();
+
+		reviewSaveMock.mockResolvedValueOnce({
+			ok: true,
+			status: 200,
+			edit: 'e1',
+			hasTestParty: true
+		});
+		await act(async () => {
+			fireEvent.click(screen.getByRole('button', {name: 'Save review'}));
+		});
+		await act(async () => {
+			jest.advanceTimersByTime(400);
+		});
+		expect(screen.getByRole('link', {name: 'Play on server ↗'})).toHaveAttribute(
+			'href',
+			'/tale/test/5Owner/s'
+		);
+	});
+
 	it('shows its progress while saving, then the answer, never the opening words', async () => {
 		jest.useFakeTimers();
 

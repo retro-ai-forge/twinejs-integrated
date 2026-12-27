@@ -134,6 +134,25 @@ describe('review copies', () => {
 		expect(reviewCopyOf('local-1')!.problems).toEqual([]);
 	});
 
+	it('keeps whether the saved version has a test party, as each Save review says', () => {
+		markReviewCopy('local-1', {
+			owner: '5Owner',
+			storyId: 'story-1',
+			problems: [],
+			hasTestParty: true
+		});
+		resetReviewCopies();
+		expect(reviewCopyOf('local-1')!.hasTestParty).toBe(true);
+
+		// An answer without it changes nothing; one with it decides.
+		reviewSaved('local-1', 'e1');
+		resetReviewCopies();
+		expect(reviewCopyOf('local-1')!.hasTestParty).toBe(true);
+		reviewSaved('local-1', 'e2', false);
+		resetReviewCopies();
+		expect(reviewCopyOf('local-1')!.hasTestParty).toBeUndefined();
+	});
+
 	it('counts an answer without the check as unchecked', () => {
 		expect(checkedProblems(undefined)).toHaveLength(1);
 		expect(checkedProblems(null)).toHaveLength(1);

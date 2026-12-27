@@ -448,6 +448,11 @@ const ReviewSaveBanner: React.FC<{
 	// While a save runs the bar shows its progress, as a submit does, instead
 	// of the opening words; the answer then sets its colour.
 	const saving = useProgressRamp();
+	// The version saved on the server has a test party: Play on server plays
+	// it (the saved one, not unsaved edits in this copy).
+	const [hasParty, setHasParty] = React.useState(
+		() => reviewCopyOf(story.id)?.hasTestParty === true
+	);
 
 	async function handleSave(replaceReviewEdit?: string) {
 		// The server checks the story as on a submit; no images are copied.
@@ -468,8 +473,12 @@ const ReviewSaveBanner: React.FC<{
 
 		if (saved.ok) {
 			// The server checked the saved copy: it may run now.
-			reviewSaved(story.id, saved.edit);
+			reviewSaved(story.id, saved.edit, saved.hasTestParty);
 			setProblems([]);
+
+			if (typeof saved.hasTestParty === 'boolean') {
+				setHasParty(saved.hasTestParty);
+			}
 			setState(saved.warnings && saved.warnings.length > 0 ? 'warnings' : 'saved');
 		} else if (saved.reviewChanges) {
 			setState('reviewerEdited');
@@ -563,6 +572,23 @@ const ReviewSaveBanner: React.FC<{
 			>
 				{state === 'reviewerEdited' ? 'Save mine anyway' : 'Save review'}
 			</button>
+			{hasParty ? (
+				<a
+					className="submit-review-btn submit-review-play"
+					href={`/tale/test/${encodeURIComponent(owner)}/${encodeURIComponent(
+						storyId
+					)}`}
+					target="_blank"
+					rel="noopener noreferrer"
+					title="Plays the version saved on the server"
+				>
+					Play on server ↗
+				</a>
+			) : (
+				<span className="submit-review-format-note">
+					No test party: add TestCharacters and Save review
+				</span>
+			)}
 		</div>
 	);
 };
