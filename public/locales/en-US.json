@@ -379,7 +379,7 @@
 				"deleteStoryButton": {
 					"warning": {
 						"electron": "Are you sure you want to delete “{{storyName}}”? It will be moved to the trash.",
-						"web": "Are you sure you want to delete “{{storyName}}”? It will be deleted forever. This cannot be undone."
+						"web": "Are you sure you want to delete “{{storyName}}”? It will be deleted forever. This cannot be undone. If it waits for review or is live, that copy stays, and the Library opens it again."
 					}
 				},
 				"showAllStories": "Show All Stories",

@@ -6,6 +6,7 @@ import {StoryListRoute} from './story-list';
 import {StoryPlayRoute} from './story-play';
 import {StoryProofRoute} from './story-proof';
 import {StoryTestRoute} from './story-test';
+import {MineLoadRoute} from './mine-load';
 import {ReviewLoadRoute} from './review-load';
 import {WelcomeRoute} from './welcome';
 
@@ -29,6 +30,9 @@ export const Routes: React.FC = () => {
 					</Route>
 					<Route path="/review/:owner/:storyId">
 						<ReviewLoadRoute />
+					</Route>
+					<Route path="/mine/:storyId">
+						<MineLoadRoute />
 					</Route>
 					<Route path="/stories/:storyId/play">
 						<StoryPlayRoute />
