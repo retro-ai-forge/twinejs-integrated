@@ -6,9 +6,11 @@
 //
 //     [img[ruined-gate.webp]]
 //     <<area 0.00 0.20 0.45 0.80 [[The left door->leftDoor]]>>
-//     <<area 0.55 0.20 0.45 0.80 [[Climb the wall->wallTop]]>>
+//     <<area 0.55 0.20 0.45 0.80 [[Climb the wall->wallTop]] "glow">>
 //
-// The four numbers are x, y, width and height as fractions (0-1) of the image,
+// After the link an area may take a class of the writer's own, in quotes, which
+// the story's stylesheet styles (a glow, a frame); its place and size stay the
+// platform's (wudlands-runtime.ts). The four numbers are x, y, width and height as fractions (0-1) of the image,
 // so a region is resolution-independent (the same model the character portrait
 // editor uses). The destination stays in ordinary `[[...]]` link grammar, so
 // the backend validator resolves and counts it like any other choice — this
@@ -27,12 +29,37 @@ export interface Hotspot {
 	label: string;
 	/** Destination passage name. May be '' while the author is still choosing. */
 	target: string;
+	/** A class of the writer's own for the story's stylesheet, '' for none. */
+	className: string;
 }
 
-// One `<<area X Y W H [[link]]>>` macro. The coordinates are matched loosely
-// (\S+) so malformed numbers still parse here and surface in the editor rather
-// than silently vanishing; the link body is captured non-greedily.
-const AREA_RE = /<<area\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+\[\[([\s\S]+?)\]\]\s*>>/g;
+/**
+ * An area's class as the story check accepts it: one word, a letter first, then
+ * letters, digits, - and _ (at most 40), never one of the platform's names. The
+ * same rule as the app's backend/story_rules (AREA_CLASS_RE, PLATFORM_CLASS_RE).
+ */
+export const AREA_CLASS_RE = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+const PLATFORM_CLASS_RE = /^(passage|error-view|wud-[\w-]*)$/i;
+
+/** Whether a class may go on an area. */
+export function isAreaClass(name: string): boolean {
+	return AREA_CLASS_RE.test(name) && !PLATFORM_CLASS_RE.test(name);
+}
+
+/** What the class field keeps of what is typed: letters, digits, - and _, a letter first, 40 at most. */
+export function cleanAreaClass(raw: string): string {
+	return raw
+		.replace(/[^A-Za-z0-9_-]/g, '')
+		.replace(/^[^A-Za-z]+/, '')
+		.slice(0, 40);
+}
+
+// One `<<area X Y W H [[link]] "class">>` macro, the class optional (in double
+// or single quotes). The coordinates are matched loosely (\S+) so malformed
+// numbers still parse here and surface in the editor rather than silently
+// vanishing; the link body is captured non-greedily.
+const AREA_RE =
+	/<<area\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+\[\[([\s\S]+?)\]\](?:\s+(?:"([^"]*)"|'([^']*)'))?\s*>>/g;
 
 /** Resolve {label, target} from the body of a `[[...]]` link, any SugarCube form. */
 export function parseLinkBody(body: string): {label: string; target: string} {
@@ -103,7 +130,8 @@ export function parseHotspots(text: string): Hotspot[] {
 			width: toFraction(match[3]),
 			height: toFraction(match[4]),
 			label,
-			target
+			target,
+			className: match[6] ?? match[7] ?? ''
 		});
 	}
 
@@ -115,11 +143,15 @@ function round(n: number): string {
 	return (Math.round(n * 100) / 100).toFixed(2);
 }
 
-/** One `<<area>>` line for a hotspot. */
+/** One `<<area>>` line for a hotspot, its class (if any) after the link. */
 export function serializeHotspot(h: Hotspot): string {
+	const className = (h.className ?? '').trim();
+
 	return `<<area ${round(h.x)} ${round(h.y)} ${round(h.width)} ${round(
 		h.height
-	)} ${serializeLink(h.label.trim(), h.target.trim())}>>`;
+	)} ${serializeLink(h.label.trim(), h.target.trim())}${
+		className ? ` "${className}"` : ''
+	}>>`;
 }
 
 /**

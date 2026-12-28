@@ -12,7 +12,13 @@ import {
 import {useUndoableStoriesContext} from '../../store/undoable-stories';
 import {unusedName} from '../../util/unused-name';
 import {firstImageName, imagePublicUrl} from '../../util/twine-images';
-import {Hotspot, parseHotspots, writeHotspots} from '../../util/hotspots';
+import {
+	cleanAreaClass,
+	Hotspot,
+	isAreaClass,
+	parseHotspots,
+	writeHotspots
+} from '../../util/hotspots';
 import {addPassageEditors, useDialogsContext} from '../context';
 import {DialogComponentProps} from '../dialogs.types';
 import './hotspot-editor.css';
@@ -187,7 +193,7 @@ export const HotspotEditorDialog: React.FC<
 
 			const next = [
 				...hotspotsRef.current,
-				{x, y, width, height, label: '', target: ''}
+				{x, y, width, height, label: '', target: '', className: ''}
 			];
 
 			update(next);
@@ -254,8 +260,8 @@ export const HotspotEditorDialog: React.FC<
 		>
 			<p className="hotspot-editor-hint">
 				Drag on the image to draw a clickable region, then choose which scene
-				it leads to. Players (and you, below) see a labelled box they can tap —
-				no coordinates to type.
+				it leads to — no coordinates to type. Players see only the picture: give
+				a region a class, such as glow, to style it in the Story Stylesheet.
 			</p>
 			{!imageName ? (
 				<p className="hotspot-editor-empty">
@@ -395,6 +401,21 @@ export const HotspotEditorDialog: React.FC<
 													</option>
 												))}
 											</select>
+											<input
+												aria-label={`Region ${i + 1} class`}
+												className={
+													h.className && !isAreaClass(h.className)
+														? 'missing'
+														: undefined
+												}
+												onChange={event =>
+													patch(i, {className: cleanAreaClass(event.target.value)})
+												}
+												placeholder="class, such as glow (optional)"
+												spellCheck={false}
+												type="text"
+												value={h.className}
+											/>
 										</div>
 										{h.target && passageNames.includes(h.target) ? (
 											<IconButton

@@ -1,6 +1,9 @@
 import {
+	cleanAreaClass,
+	isAreaClass,
 	parseHotspots,
 	parseLinkBody,
+	serializeHotspot,
 	serializeLink,
 	writeHotspots
 } from '../hotspots';
@@ -50,9 +53,21 @@ describe('parseHotspots', () => {
 			width: 0.45,
 			height: 0.8,
 			label: 'The left door',
-			target: 'LeftDoor'
+			target: 'LeftDoor',
+			className: ''
 		});
 		expect(spots[1].target).toBe('WallTop');
+	});
+
+	it('reads a class of the writer\'s own after the link, in either quotes', () => {
+		const spots = parseHotspots(
+			'<<area 0.10 0.20 0.30 0.40 [[Gate]] "glow">>\n' +
+				"<<area 0.50 0.20 0.30 0.40 [[Wall]] 'dim-2'>>\n" +
+				'<<area 0.10 0.60 0.30 0.30 [[Well]]>>'
+		);
+
+		expect(spots.map(s => s.className)).toEqual(['glow', 'dim-2', '']);
+		expect(spots[0].target).toBe('Gate');
 	});
 
 	it('returns nothing when there are no hotspots', () => {
@@ -64,8 +79,8 @@ describe('writeHotspots', () => {
 	it('round-trips labelled hotspots through parse unchanged', () => {
 		const text = '[img[gate.webp]]\nYou face a gate.';
 		const spots = [
-			{x: 0, y: 0.2, width: 0.45, height: 0.8, label: 'Left', target: 'A'},
-			{x: 0.55, y: 0.2, width: 0.45, height: 0.8, label: 'Right', target: 'B'}
+			{x: 0, y: 0.2, width: 0.45, height: 0.8, label: 'Left', target: 'A', className: ''},
+			{x: 0.55, y: 0.2, width: 0.45, height: 0.8, label: 'Right', target: 'B', className: 'glow'}
 		];
 		const written = writeHotspots(text, spots);
 
@@ -77,7 +92,7 @@ describe('writeHotspots', () => {
 
 	it('writes an unlabelled hotspot as a bare link (label falls back to target)', () => {
 		const written = writeHotspots('[img[g.webp]]', [
-			{x: 0, y: 0, width: 0.5, height: 1, label: '', target: 'B'}
+			{x: 0, y: 0, width: 0.5, height: 1, label: '', target: 'B', className: ''}
 		]);
 
 		expect(written).toContain('[[B]]');
@@ -87,10 +102,10 @@ describe('writeHotspots', () => {
 
 	it('replaces an existing hotspot block instead of appending', () => {
 		const once = writeHotspots('[img[g.webp]]\ntext', [
-			{x: 0, y: 0, width: 0.5, height: 1, label: 'L', target: 'A'}
+			{x: 0, y: 0, width: 0.5, height: 1, label: 'L', target: 'A', className: 'glow'}
 		]);
 		const twice = writeHotspots(once, [
-			{x: 0.5, y: 0, width: 0.5, height: 1, label: 'R', target: 'B'}
+			{x: 0.5, y: 0, width: 0.5, height: 1, label: 'R', target: 'B', className: ''}
 		]);
 
 		expect(parseHotspots(twice)).toHaveLength(1);
@@ -103,5 +118,27 @@ describe('writeHotspots', () => {
 
 		expect(writeHotspots(text, [])).not.toContain('<<area');
 		expect(writeHotspots(text, [])).toContain('The rest.');
+	});
+});
+
+describe('an area\'s class', () => {
+	it('is written after the link, and left out when there is none', () => {
+		const spot = {x: 0.1, y: 0.2, width: 0.3, height: 0.4, label: '', target: 'Gate', className: 'glow'};
+
+		expect(serializeHotspot(spot)).toBe('<<area 0.10 0.20 0.30 0.40 [[Gate]] "glow">>');
+		expect(serializeHotspot({...spot, className: ''})).toBe('<<area 0.10 0.20 0.30 0.40 [[Gate]]>>');
+	});
+
+	it('keeps only what the story check accepts as it is typed', () => {
+		expect(cleanAreaClass('glow')).toBe('glow');
+		expect(cleanAreaClass('2 soft glow!')).toBe('softglow');
+		expect(cleanAreaClass('x'.repeat(50))).toHaveLength(40);
+	});
+
+	it('never takes one of the platform\'s names', () => {
+		expect(isAreaClass('glow')).toBe(true);
+		expect(isAreaClass('wud-hotspot')).toBe(false);
+		expect(isAreaClass('passage')).toBe(false);
+		expect(isAreaClass('1glow')).toBe(false);
 	});
 });

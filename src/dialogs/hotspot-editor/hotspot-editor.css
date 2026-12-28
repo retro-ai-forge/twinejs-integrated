@@ -137,6 +137,7 @@
 	font-size: 90%;
 }
 
+.hotspot-row-fields input.missing,
 .hotspot-row-fields select.missing {
 	color: var(--red, #c00);
 	border-color: var(--red, #c00);

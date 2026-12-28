@@ -75,6 +75,23 @@ test('a step follows the clicked label, a hotspot its handle', async () => {
 	assert.equal((await byHandle.click('h1')).scene.name, 'Gate');
 });
 
+test('an area keeps the class of its own the writer gave it, never a platform name', async () => {
+	const player = new Player(
+		story({
+			Start:
+				'[img[gate.webp]]\n<<area 0.10 0.20 0.30 0.40 [[Gate]] "glow">>\n' +
+				'<<area 0.50 0.20 0.30 0.40 [[Gate]] "wud-hotspots">>',
+			Gate: 'At the gate.<<set $isEnding to "success">>'
+		})
+	);
+	const {html, choices} = await player.start();
+	assert.deepEqual(choices, [{handle: 'h1'}, {handle: 'h2'}]);
+	// The class stays for the story's stylesheet; the place and size are the platform's.
+	assert.match(html, /class="wud-hotspot glow" data-choice="0" style="position:absolute;box-sizing:border-box;left:10%;top:20%;width:30%;height:40%"/);
+	// A platform name is dropped, so the area can't pass for the picture's wrapper.
+	assert.match(html, /class="wud-hotspot" data-choice="1" style="position:absolute;box-sizing:border-box;left:50%/);
+});
+
 test('a label that is not in the scene is refused, and nothing runs', async () => {
 	const player = new Player(story({Start: '[[Go on|Next]]', Next: 'x<<set $isEnding to "success">>'}));
 	const started = await player.start();

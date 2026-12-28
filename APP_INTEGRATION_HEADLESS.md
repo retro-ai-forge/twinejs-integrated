@@ -127,7 +127,7 @@ The editor keeps stories in the browser's localStorage, which is limited (about 
 
 - **Story data:** the editor stores the name, the IFID and the story data as fields of the story document. No `StoryData` or `StoryTitle` passage is parsed on the server.
 - **Allowed special scenes:** `StoryInit` (story setup, no character data), `Retreat` and `LastResort` (required by the story check), and `TestCharacters` (the test party: up to 4 characters as JSON, checked like real ones by `backend/test_characters.py` and stored apart from the scenes on submit; it never reaches a real adventure).
-- **Story Stylesheet:** allowed and checked (no `url(`, `@import`, `@font-face`, backslashes, `<`…). Styles go only there.
+- **Story Stylesheet:** allowed and checked (no `url(`, `@import`, `@font-face`, `!important`, backslashes, `<`…). Styles go only there.
 - **Story JavaScript:** must be empty.
 - **Refused:** every other special scene from the table above, and the scene tags `init`, `widget`, `script`, `stylesheet`, `Twine.audio`, `Twine.video`, `Twine.vtt` and `Twine.image`.
 
@@ -188,7 +188,7 @@ The control layer's own rolls (side stories, skill checks, fights) are separate:
 
 ### Cleaning the output
 
-The player sees the visible text and labels, nothing behind them: no scripts, no event attributes, no `data-passage` or other link targets, no setters, no check names or difficulties. Clickable elements keep their classes, so the story stylesheet still applies, and the player's click comes back as the choice's label (`ARCHITECTURE.md` "What the player receives"). Watch the platform's own runtime too: `<<area>>` hotspots get a `title` and an `aria-label` that name the destination scene when the link has no text of its own; the cleaning removes them, and the server gives hotspots a neutral handle. The control layer cleans the output again and doesn't trust the reported changes.
+The player sees the visible text and labels, nothing behind them: no scripts, no event attributes, no `data-passage` or other link targets, no setters, no check names or difficulties. Clickable elements keep their classes, so the story stylesheet still applies (a hotspot keeps a class of the writer's own beside `wud-hotspot`, `<<area … [[Gate]] "glow">>`; table cells keep `colspan` and `rowspan`; `details` and `summary` stay, since 2026-12-28), and the player's click comes back as the choice's label (`ARCHITECTURE.md` "What the player receives"). Watch the platform's own runtime too: `<<area>>` hotspots get a `title` and an `aria-label` that name the destination scene when the link has no text of its own; the cleaning removes them, and the server gives hotspots a neutral handle. The control layer cleans the output again and doesn't trust the reported changes.
 
 The app's tale page shows the cleaned scene in a frame that runs no script at all (the app's `app/tale/sceneFrame.ts`), styled as Play shows a story: SugarCube's own scene styles, then the two layers of `src/util/wudlands-runtime.ts` around the story's stylesheet. The app keeps a generated copy of those styles (`scripts/generate_tale_frame_css.mjs`), and its test `tests/test_tale_frame_css.py` fails until the copy is made again: change a layer here, then run the script there. The page relies on the cleaned scene as the engine sends it: `data-choice` and `data-input` places, radio buttons grouped by `data-input` (their names are gone), cycles as `a.macro-cycle`, and SugarCube's `passage-in` class, which the page takes off.
 
@@ -283,7 +283,7 @@ Internal HTTP with JSON, called only by `serverless-wudlands` (Google ID token, 
 - **`allowRunAway`:** the current `$meta_allowRunAway`, for Leave and Retreat. The engine sets it back to true as each scene starts (`hooks.js`), so a scene's `false` holds only for that scene; the submit check refuses two such scenes in a row.
 - **`legend`:** per character id, the Legend changes written by the clicked element's commands and by the new scene's own text (never the re-shown scene's). Python applies them by the Legend rules and the story's points.
 - **`keep`:** the `$keep_` values this call changed. The control layer writes them to every member's story memory once the step is saved.
-- **`requests`:** what the story asked the control layer for, empty for now. Planned: a skill check (`{"kind": "check", "skill": "climb", "difficulty": "hard", "pass": "Cliff top", "fail": "Cliff bottom"}`, which comes with `status: "check"` and no new scene), `<<pick_member>>`, fights, consequence tags, `<<forage>>`.
+- **`requests`:** what the story asked the control layer for, empty for now. Planned: a skill check (`{"kind": "check", "skill": "climb", "difficulty": "hard", "who": "lead", "pass": "Cliff top", "fail": "Cliff bottom"}`, `who` being `lead`, `pick` or `party` as the macro names it; it comes with `status: "check"` and no new scene), `<<pick_member>>`, fights, consequence tags, `<<forage>>`.
 
 **Other answers:**
 

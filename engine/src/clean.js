@@ -18,7 +18,10 @@ const ATTRIBUTES = {
 	'*': ['class'],
 	IMG: ['src', 'alt'],
 	INPUT: ['type', 'checked'],
-	OPTION: ['selected']
+	OPTION: ['selected'],
+	// A table cell spanning columns or rows; the app's backend/scene_html.py keeps only whole numbers.
+	TD: ['colspan', 'rowspan'],
+	TH: ['colspan', 'rowspan']
 };
 
 const PERCENT = /^\d{1,3}(\.\d+)?%$/;

@@ -3,9 +3,11 @@
 // editor's Test/Debug preview plays the story through stock SugarCube, which
 // has no `<<area>>` macro and would throw "macro <<area>> does not exist".
 //
-// This defines `<<area X Y W H [[link]]>>` for SugarCube so the preview works
-// and shows the hotspots the author drew: each one becomes a clickable region
-// overlaid on the scene image, navigating to its target passage like a choice.
+// This defines `<<area X Y W H [[link]] "class">>` for SugarCube so the preview
+// works and shows the hotspots the author drew: each one becomes a clickable
+// region overlaid on the scene image, navigating to its target passage like a
+// choice. The optional class is the writer's own, for the story's stylesheet;
+// the platform's rules below keep the area's place and size.
 // It is self-contained, guards against double-registration, and never touches
 // the author's own Story JavaScript.
 
@@ -24,6 +26,11 @@ export const WUDLANDS_RUNTIME = `
 
 	// Hotspots collected while a passage renders, drawn once it is on screen.
 	var pending = [];
+	// A class of the writer's own on an area: the story check's rule, never the
+	// platform's names (the engine finds the areas by .wud-hotspot).
+	var AREA_CLASS = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+	// No backslash escapes: this code sits in a template string (\\w would lose its \\).
+	var PLATFORM_CLASS = /^(passage$|error-view$|wud-)/i;
 
 	if (!Macro.has('area')) {
 		Macro.add('area', {
@@ -42,13 +49,16 @@ export const WUDLANDS_RUNTIME = `
 						label = target;
 					}
 
+					var cls = typeof a[5] === 'string' ? a[5] : '';
+
 					pending.push({
 						x: Number(a[0]) || 0,
 						y: Number(a[1]) || 0,
 						w: Number(a[2]) || 0,
 						h: Number(a[3]) || 0,
 						target: target,
-						label: label
+						label: label,
+						cls: AREA_CLASS.test(cls) && !PLATFORM_CLASS.test(cls) ? cls : ''
 					});
 				} catch (ex) {
 					/* A malformed hotspot should never break the passage. */
@@ -96,7 +106,7 @@ export const WUDLANDS_RUNTIME = `
 		spots.forEach(function (s, i) {
 			var el = document.createElement('a');
 
-			el.className = 'wud-hotspot';
+			el.className = 'wud-hotspot' + (s.cls ? ' ' + s.cls : '');
 			el.title = s.label || s.target;
 			el.style.position = 'absolute';
 			el.style.left = s.x * 100 + '%';
@@ -127,10 +137,12 @@ export const WUDLANDS_RUNTIME = `
 
 // Wudlands AUTHORITATIVE stylesheet — platform mechanics that must look the same
 // in every story. Injected AFTER the author's stylesheet with !important (see
-// publish.ts), so an author's own CSS can't break them: the Save/Restart UI bar
+// publish.ts), so an author's own CSS can't break them (the app's story check
+// refuses !important and .wud-... in a story's stylesheet): the Save/Restart UI bar
 // collapses to a small floating toggle, the passage area uses the full width,
 // the text inset follows --scene-gutter, and a picture with <<area>> hotspots
-// fills its wrapper exactly, so the clickable areas stay on the picture.
+// fills its wrapper exactly, so the clickable areas stay on the picture, each
+// in its place and size whatever class of its own the story styles.
 // WUDLANDS_RUNTIME sets the matching Config.ui.stowBarInitially = true.
 export const WUDLANDS_STYLESHEET = `
 /* --- Wudlands: collapse the UI bar to a floating toggle --- */
@@ -195,6 +207,35 @@ export const WUDLANDS_STYLESHEET = `
 	height: auto !important;
 	margin: 0 !important;
 }
+
+/* An area may carry a class of the story's own (<<area ... [[Gate]] "glow">>),
+   styled in the story's stylesheet: its look is the story's, its place and size
+   the platform's. Its left, top, width and height are inline (the server
+   rebuilds them from the percentages), which a story's stylesheet can't beat
+   without !important; these keep it from being moved, hidden or made
+   unclickable another way. */
+.passage .wud-hotspot {
+	display: block !important;
+	visibility: visible !important;
+	pointer-events: auto !important;
+	margin: 0 !important;
+	transform: none !important;
+	translate: none !important;
+	rotate: none !important;
+	scale: none !important;
+	clip-path: none !important;
+}
+
+/* A story's glow or pulse on an area stands still for players who turn motion
+   down in their device's settings. */
+@media (prefers-reduced-motion: reduce) {
+	.passage .wud-hotspot,
+	.passage .wud-hotspot::before,
+	.passage .wud-hotspot::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}
 `;
 
 // Wudlands OVERRIDABLE defaults — presentation/taste, not mechanics. Injected
@@ -218,6 +259,13 @@ export const WUDLANDS_DEFAULT_STYLESHEET = `
 	max-width: none;
 	height: auto;
 	margin: 0 calc(-1 * clamp(0px, var(--scene-gutter), 48px)) 8px;
+}
+
+/* A fold-out (<details>) shows its triangle: SugarCube's normalize.css makes
+   its <summary> a plain block, which hides it. */
+.passage summary {
+	display: list-item;
+	cursor: pointer;
 }
 `;
 
