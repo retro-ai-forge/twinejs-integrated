@@ -79,6 +79,7 @@ The editor's buttons that run a story are **Test** (from the start scene), **Run
 - **In-memory storage:** the frame has no browser storage and SugarCube won't start without it, so a small script gives it stores in memory; the story's own saves last as long as the tab.
 - **The same for everyone:** authors and reviewers, the author's own story, an imported one, a review copy. Nobody has to judge whether a story is safe to run.
 - **Tested in Chromium (2026-11-21)** with a SugarCube story whose own JavaScript tried every way out: nothing reached an outside server and no dialog appeared; with the previous settings five requests arrived and all three dialogs showed. A frame can still load another page into itself; CSP has no rule for that.
+- **Chrome's device toolbar draws it at half size** (found 2026-12-28, Chrome 159): in Toggle device toolbar, whatever the device, the story shows small in the upper left corner, with scrollbars of its own, though the frame fills the page (measured: frame and page both 474×612 at DPR 2). Only Responsive with the zoom at 100% (not Fit to window) and DPR 1 draws it right. Chrome draws the sandboxed frame, which it runs in a process of its own, at the wrong scale; a plain resize and real phones are right, and headless Chromium doesn't show it. Test phone widths that way. Not worked around: sharing the editor's origin would undo the seal. Quest 6's Phone Width step tells writers the same.
 
 ### Test party in the editor
 
