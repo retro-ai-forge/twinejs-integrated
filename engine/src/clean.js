@@ -49,8 +49,19 @@ function read(passage) {
 	const clickables = [];
 	let handles = 0;
 
+	// A skill check's [✓] and [✗] belong to the editor's own Test only: whatever
+	// switched them on, a player never gets them (wudlands-runtime.ts <<check>>).
+	for (const el of passage.querySelectorAll('.wud-check-author')) {
+		el.remove();
+	}
+
 	for (const el of passage.querySelectorAll('a, button')) {
 		if (el.closest('.error-view') || el.classList.contains('macro-cycle')) {
+			continue;
+		}
+		// A check's button is no choice that plays in SugarCube: the server rolls it
+		// (ARCHITECTURE.md "Skill checks"; reported to it with the engine's check step).
+		if (el.closest('.wud-check')) {
 			continue;
 		}
 		const text = normalize(el.textContent);

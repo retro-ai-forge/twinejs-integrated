@@ -43,6 +43,14 @@ export interface PublishOptions {
 	 * played.
 	 */
 	bare?: boolean;
+
+	/**
+	 * The editor's own Test, Run here and Play: a skill check gets [✓] and [✗]
+	 * after its button, leading to its success and failure scenes, since nothing
+	 * rolls in the editor (wudlands-runtime.ts EDITOR_CHECKS_SCRIPT). Never for
+	 * the engine, where the server rolls.
+	 */
+	editorChecks?: boolean;
 }
 
 /**
@@ -95,7 +103,7 @@ export function publishPassage(passage: Passage, localId: number) {
 export function publishStory(
 	story: Story,
 	appInfo: AppInfo,
-	{formatOptions, startId, startOptional, party, bare}: PublishOptions = {}
+	{formatOptions, startId, startOptional, party, bare, editorChecks}: PublishOptions = {}
 ) {
 	startId = startId ?? story.startPassage;
 
@@ -164,7 +172,7 @@ export function publishStory(
 		`</style>` +
 		`<script role="script" id="twine-user-script" ` +
 		`type="text/twine-javascript">` +
-		(bare ? story.script : wudlandsScript(story.script, party)) +
+		(bare ? story.script : wudlandsScript(story.script, party, editorChecks)) +
 		`</script>` +
 		tagData +
 		passageData +
@@ -179,7 +187,7 @@ export function publishStoryWithFormat(
 	story: Story,
 	formatSource: string,
 	appInfo: AppInfo,
-	{formatOptions, startId, party}: PublishOptions = {}
+	{formatOptions, startId, party, editorChecks}: PublishOptions = {}
 ) {
 	if (!formatSource) {
 		throw new Error('Story format source cannot be empty.');
@@ -192,7 +200,7 @@ export function publishStoryWithFormat(
 
 	output = output.replace(/{{STORY_NAME}}/g, () => escape(story.name));
 	output = output.replace(/{{STORY_DATA}}/g, () =>
-		publishStory(story, appInfo, {formatOptions, startId, party})
+		publishStory(story, appInfo, {formatOptions, startId, party, editorChecks})
 	);
 
 	return output;

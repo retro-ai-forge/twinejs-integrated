@@ -46,11 +46,11 @@ export function refuseUncheckedReviewCopy(storyId: string): void {
 }
 
 export interface StoryPublishOptions
-	extends Omit<PublishOptions, 'party'> {
+	extends Omit<PublishOptions, 'party' | 'editorChecks'> {
 	/**
 	 * Play with the story's test party (Test, Run here, Play): the server checks
 	 * the TestCharacters scene first and publishing fails with its problems
-	 * (util/test-party.ts).
+	 * (util/test-party.ts). Its skill checks offer [✓] and [✗] (`editorChecks`).
 	 */
 	withTestParty?: boolean;
 }
@@ -136,7 +136,9 @@ export function usePublishing(): UsePublishingProps {
 					story,
 					formatProperties.source,
 					getAppInfo(),
-					{...publishOptions, party}
+					// The story runs in the editor's own frame (Test, Run here, Play):
+					// its checks offer [✓] and [✗], as nothing rolls here.
+					{...publishOptions, party, editorChecks: withTestParty}
 				);
 			},
 			[formats, stories, storyFormatsDispatch]

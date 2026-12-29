@@ -8,6 +8,13 @@
 // region overlaid on the scene image, navigating to its target passage like a
 // choice. The optional class is the writer's own, for the story's stylesheet;
 // the platform's rules below keep the area's place and size.
+// It also defines `<<check skill level [pick|party] "text" [[success]] [[failure]]>>`
+// (ARCHITECTURE.md "Skill checks"): the button players see, its level beside it
+// and the mark of who takes it. Everywhere the button itself does nothing here:
+// the server rolls a check. Only the editor's own Test, Run here and Play
+// (EDITOR_CHECKS_SCRIPT, added by publishStory's `editorChecks`) put [✓] and [✗]
+// after it, leading to the first and the second scene, so a writer can walk both
+// ways without a roll; the engine never shows them (engine/src/clean.js drops them).
 // It is self-contained, guards against double-registration, and never touches
 // the author's own Story JavaScript.
 
@@ -132,7 +139,126 @@ export const WUDLANDS_RUNTIME = `
 			wrap.appendChild(el);
 		});
 	});
+
+	// <<check>>: one platform element, .wud-check (the story check refuses .wud-...
+	// in a story's stylesheet, and WUDLANDS_STYLESHEET's rules come last).
+	var SVG = 'http://www.w3.org/2000/svg';
+
+	function svgMark(shapes) {
+		var svg = document.createElementNS(SVG, 'svg');
+
+		svg.setAttribute('viewBox', '0 0 24 24');
+		svg.setAttribute('aria-hidden', 'true');
+		svg.setAttribute('class', 'wud-check-mark');
+		shapes.forEach(function (shape) {
+			var el = document.createElementNS(SVG, shape[0]);
+
+			Object.keys(shape[1]).forEach(function (name) {
+				el.setAttribute(name, shape[1][name]);
+			});
+			svg.appendChild(el);
+		});
+
+		return svg;
+	}
+
+	// Placeholders until the platform's own pictures: a banner for the lead, three
+	// heads for the party (pick shows the name of who tries instead).
+	var BANNER_MARK = [['path', {d: 'M6 3v18M6 4h11l-3 4 3 4H6', fill: 'none', stroke: 'currentColor', 'stroke-width': '2'}]];
+	var HEADS_MARK = [
+		['circle', {cx: '12', cy: '8', r: '3.2', fill: 'currentColor'}],
+		['circle', {cx: '5', cy: '11', r: '2.6', fill: 'currentColor'}],
+		['circle', {cx: '19', cy: '11', r: '2.6', fill: 'currentColor'}],
+		['path', {d: 'M6 21c0-4 3-7 6-7s6 3 6 7M0 21c0-3 2-5 5-5M24 21c0-3-2-5-5-5', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8'}]
+	];
+
+	function scene(link) {
+		if (link && typeof link === 'object') {
+			return link.link || link.passage || '';
+		}
+
+		return link == null ? '' : String(link);
+	}
+
+	function leadName() {
+		try {
+			var lead = State.variables.lead;
+
+			return lead && lead.name ? String(lead.name) : 'Lead';
+		} catch (ex) {
+			return 'Lead';
+		}
+	}
+
+	if (!Macro.has('check')) {
+		Macro.add('check', {
+			handler: function () {
+				var a = this.args.slice();
+				var who = a.length === 6 ? String(a.splice(2, 1)[0]) : '';
+				var level = String(a[1] || '');
+				var success = scene(a[3]);
+				var failure = scene(a[4]);
+				var box = document.createElement('span');
+
+				box.className = 'wud-check';
+				box.setAttribute('data-who', who === 'pick' || who === 'party' ? who : 'lead');
+
+				if (who === 'pick') {
+					var name = document.createElement('span');
+
+					name.className = 'wud-check-who';
+					name.textContent = leadName() + ' \u21c4';
+					box.appendChild(name);
+				} else {
+					box.appendChild(svgMark(who === 'party' ? HEADS_MARK : BANNER_MARK));
+				}
+
+				var button = document.createElement('button');
+				var badge = document.createElement('span');
+
+				button.type = 'button';
+				button.className = 'wud-check-button';
+				button.disabled = true;
+				button.appendChild(document.createTextNode(String(a[2] || '') + ' '));
+				badge.className = 'wud-check-level';
+				badge.textContent = level.toUpperCase();
+				button.appendChild(badge);
+				box.appendChild(button);
+
+				if (window.wudEditorChecks === true) {
+					var author = document.createElement('span');
+
+					author.className = 'wud-check-author';
+					[['wud-check-pass', '\u2713', 'Success', success], ['wud-check-fail', '\u2717', 'Failure', failure]].forEach(function (b) {
+						var el = document.createElement('button');
+						var target = b[3];
+
+						el.type = 'button';
+						el.className = b[0];
+						el.textContent = b[1];
+						el.title = b[2] + ': ' + target;
+						$(el).ariaClick({label: b[2] + ': ' + target}, function () {
+							if (target) {
+								Engine.play(target);
+							}
+						});
+						author.appendChild(el);
+					});
+					box.appendChild(author);
+				}
+
+				this.output.appendChild(box);
+			}
+		});
+	}
 })();
+`;
+
+// The editor's own Test, Run here and Play (publishStory's `editorChecks`): a
+// check gets [✓] and [✗] after its button (WUDLANDS_RUNTIME's <<check>>).
+// Added after the runtime, so unwrapWudlandsScript takes it off with the rest.
+export const EDITOR_CHECKS_SCRIPT = `
+;window.wudEditorChecks = true;
 `;
 
 // Wudlands AUTHORITATIVE stylesheet — platform mechanics that must look the same
@@ -225,6 +351,69 @@ export const WUDLANDS_STYLESHEET = `
 	scale: none !important;
 	clip-path: none !important;
 }
+
+/* --- Wudlands: a skill check (<<check>>) ---
+   The mark of who takes it, the button with its level, and in the editor's own
+   Test [✓] and [✗] after it. Its look is the platform's, so a story's stylesheet
+   can't hide the level or show another name. The button does nothing outside
+   the server's tale page (the server rolls), so it keeps its full look while
+   disabled. */
+.passage .wud-check {
+	display: inline-flex !important;
+	align-items: center !important;
+	gap: 0.4em !important;
+	flex-wrap: wrap !important;
+	visibility: visible !important;
+	opacity: 1 !important;
+	transform: none !important;
+}
+
+.passage .wud-check-mark {
+	display: inline-block !important;
+	width: 1.2em !important;
+	height: 1.2em !important;
+	color: #c0c6d0 !important;
+}
+
+.passage .wud-check-who {
+	display: inline-block !important;
+	padding: 0.1em 0.6em !important;
+	border: 1px solid #c0c6d0 !important;
+	border-radius: 999px !important;
+	color: #c0c6d0 !important;
+	font-size: 0.85em !important;
+}
+
+.passage .wud-check-button[disabled] {
+	opacity: 1 !important;
+	cursor: default !important;
+}
+
+.passage .wud-check-level {
+	display: inline-block !important;
+	margin-left: 0.3em !important;
+	padding: 0 0.4em !important;
+	border: 1px solid currentColor !important;
+	border-radius: 3px !important;
+	font-size: 0.75em !important;
+	letter-spacing: 0.08em !important;
+	visibility: visible !important;
+}
+
+.passage .wud-check-author {
+	display: inline-flex !important;
+	gap: 0.25em !important;
+}
+
+.passage .wud-check-pass,
+.passage .wud-check-fail {
+	min-width: 2em !important;
+	padding: 0.1em 0.4em !important;
+	font-weight: bold !important;
+}
+
+.passage .wud-check-pass { color: #6c6 !important; }
+.passage .wud-check-fail { color: #e66 !important; }
 
 /* A story's glow or pulse on an area stands still for players who turn motion
    down in their device's settings. */
@@ -430,11 +619,16 @@ export function testPartyScript(party: TestParty): string {
 // etc.) after the author's Story JavaScript, so the published/previewed story
 // has it without the author adding anything; with a test party, the lines that
 // put it into $char and $lead. Called from publishStory.
-export function wudlandsScript(authorScript: string, party?: TestParty): string {
+export function wudlandsScript(
+	authorScript: string,
+	party?: TestParty,
+	editorChecks = false
+): string {
 	return (
 		authorScript +
 		'\n' +
 		WUDLANDS_RUNTIME +
+		(editorChecks ? EDITOR_CHECKS_SCRIPT : '') +
 		(party ? '\n' + testPartyScript(party) : '')
 	);
 }
