@@ -144,12 +144,16 @@ export const WUDLANDS_RUNTIME = `
 	// in a story's stylesheet, and WUDLANDS_STYLESHEET's rules come last).
 	var SVG = 'http://www.w3.org/2000/svg';
 
-	function svgMark(shapes) {
+	// The mark sits in a span of its own: the engine's cleaning drops every <svg>,
+	// and the server's tale page draws the same mark into the span it keeps
+	// (wud-check-mark-lead or -party; the app's app/tale/sceneFrame.ts).
+	function svgMark(shapes, kind) {
+		var mark = document.createElement('span');
 		var svg = document.createElementNS(SVG, 'svg');
 
+		mark.className = 'wud-check-mark wud-check-mark-' + kind;
+		mark.setAttribute('aria-hidden', 'true');
 		svg.setAttribute('viewBox', '0 0 24 24');
-		svg.setAttribute('aria-hidden', 'true');
-		svg.setAttribute('class', 'wud-check-mark');
 		shapes.forEach(function (shape) {
 			var el = document.createElementNS(SVG, shape[0]);
 
@@ -158,8 +162,9 @@ export const WUDLANDS_RUNTIME = `
 			});
 			svg.appendChild(el);
 		});
+		mark.appendChild(svg);
 
-		return svg;
+		return mark;
 	}
 
 	// Placeholders until the platform's own pictures: a banner for the lead, three
@@ -210,7 +215,7 @@ export const WUDLANDS_RUNTIME = `
 					name.textContent = leadName() + ' \u21c4';
 					box.appendChild(name);
 				} else {
-					box.appendChild(svgMark(who === 'party' ? HEADS_MARK : BANNER_MARK));
+					box.appendChild(who === 'party' ? svgMark(HEADS_MARK, 'party') : svgMark(BANNER_MARK, 'lead'));
 				}
 
 				var button = document.createElement('button');
@@ -373,6 +378,12 @@ export const WUDLANDS_STYLESHEET = `
 	width: 1.2em !important;
 	height: 1.2em !important;
 	color: #c0c6d0 !important;
+}
+
+.passage .wud-check-mark svg {
+	display: block !important;
+	width: 100% !important;
+	height: 100% !important;
 }
 
 .passage .wud-check-who {

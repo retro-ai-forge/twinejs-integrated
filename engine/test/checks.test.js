@@ -119,3 +119,30 @@ test('the engine offers neither a check button nor [✓] and [✗] as choices', 
 	assert.doesNotMatch(answer.html, /wud-check-(pass|fail|author)/);
 	assert.match(text(answer), /Climb the cliff HARD/);
 });
+
+test('the engine says which checks the scene shows and marks their buttons', async () => {
+	const scenes = {
+		...SCENES,
+		Cliff: '<<check climb_up hard "Climb the cliff" [[Cliff top]] [[Cliff bottom]]>> ' +
+			'<<if false>><<check swim fair "Swim the river" [[Far bank]] [[Swept away]]>><</if>> ' +
+			'<<check climb_up easy pick "Send a climber" [[Cliff top]] [[Cliff bottom]]>> [[Walk around|Path]]'
+	};
+	const player = new Player(story(scenes));
+	const answer = await player.start();
+	// Only the checks the player can see, by their text without the level.
+	assert.deepEqual(answer.checks, [{label: 'Climb the cliff'}, {label: 'Send a climber'}]);
+	assert.match(answer.html, /<button class="wud-check-button" data-check="0">/);
+	assert.match(answer.html, /data-check="1"/);
+	assert.match(answer.html, /class="wud-check-who" data-check-who="1"/);
+	// The mark's span stays, empty: the tale page draws the mark into it.
+	assert.match(answer.html, /<span class="wud-check-mark wud-check-mark-lead"><\/span>/);
+	// No disabled button and nothing behind it: the tale page sends the check by its place.
+	assert.doesNotMatch(answer.html, /disabled|data-who|Cliff (top|bottom)/);
+	// A check's button is never clicked in the engine...
+	assert.equal((await player.click('Climb the cliff')).status, 'refused');
+	// ...the server rolls it and moves on to the scene it decided.
+	const moved = await player.move('Cliff bottom');
+	assert.equal(moved.status, 'ok');
+	assert.equal(moved.scene.name, 'Cliff bottom');
+	assert.deepEqual(moved.checks, []);
+});

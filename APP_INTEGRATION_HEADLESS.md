@@ -266,6 +266,7 @@ Internal HTTP with JSON, called only by `serverless-wudlands` (Google ID token, 
     { "kind": "checkbox", "label": "Move carefully",    "checked": false },
     { "kind": "listbox",  "options": ["Sword", "Bow"],  "picked": "Sword" }
   ],
+  "checks":  [ { "label": "Climb the cliff" } ],
   "state":        "…",
   "ending":       null,
   "allowRunAway": true,
@@ -276,21 +277,21 @@ Internal HTTP with JSON, called only by `serverless-wudlands` (Google ID token, 
 ```
 
 - **`scene`:** for the control layer only, never sent to the browser: the scene's name (for the step check, the side-story chance, the stored last scene) and its tags (`camp` opens the camp).
-- **`html`:** the cleaned scene (see "Cleaning the output"). Each clickable element carries `data-choice` with its place in `choices`, each input `data-input` with its place in `inputs`, and nothing else behind them. Image names stay as the story wrote them; the control layer rewrites them to the bucket URLs of the story's stage (`review` for test runs, `served` for live stories), because it knows which one applies. No platform buttons (Retreat, Leave, Settings, `<<pick_member>>` buttons): the control layer sends those next to the scene (`ARCHITECTURE.md` "What the player receives").
+- **`html`:** the cleaned scene (see "Cleaning the output"). Each clickable element carries `data-choice` with its place in `choices`, each input `data-input` with its place in `inputs`, each skill check's button `data-check` with its place in `checks` (and a `pick` check's name `data-check-who`), and nothing else behind them. A check's mark stays as an empty `span.wud-check-mark-lead` or `-party` (the cleaning drops its `<svg>`); the app's tale page draws the mark into it. Image names stay as the story wrote them; the control layer rewrites them to the bucket URLs of the story's stage (`review` for test runs, `served` for live stories), because it knows which one applies. No platform buttons (Retreat, Leave, Settings, `<<pick_member>>` buttons): the control layer sends those next to the scene (`ARCHITECTURE.md` "What the player receives").
 - **`choices`:** in the order they appear: links and buttons by their text, hotspots by a neutral handle numbered per scene.
 - **`inputs`:** every radio group, checkbox, drop-down and cycle with what is picked now, so the play screen can show it and send picks back.
+- **`checks`:** the skill checks (`<<check>>`) the scene shows, by their button's text without the level (2026-12-29). Only which ones the player can see (one inside `<<if>>` may be hidden): the control layer takes the skill, the level, who takes it and the two scenes from the story check's reading of the pinned story (the step graph's `checks`), never from the engine. A check's button is no choice (`/step` refuses it as `label_gone`): the control layer rolls the click and calls `/move` to the scene it decided, with the party as the roll left it.
 - **`state`:** the new saved state, for the frame. At most 64 KB.
 - **`ending`:** the current `$isEnding` when it is text (`"success:dragon_slain"`, `"failure"`, `"lastresort"`; see the app's `docs/STORY-RULES.md` "Endings"), else `null`. The engine passes it on unchecked: the control layer ends the run only on a dead end of the step graph whose value the story check accepted.
 - **`allowRunAway`:** the current `$meta_allowRunAway`, for Leave and Retreat. The engine sets it back to true as each scene starts (`hooks.js`), so a scene's `false` holds only for that scene; the submit check refuses two such scenes in a row.
 - **`legend`:** per character id, the Legend changes written by the clicked element's commands and by the new scene's own text (never the re-shown scene's). Python applies them by the Legend rules and the story's points.
 - **`keep`:** the `$keep_` values this call changed. The control layer writes them to every member's story memory once the step is saved.
-- **`requests`:** what the story asked the control layer for, empty for now. Planned: a skill check (`{"kind": "check", "skill": "climb", "difficulty": "hard", "who": "lead", "pass": "Cliff top", "fail": "Cliff bottom"}`, `who` being `lead`, `pick` or `party` as the macro names it; it comes with `status: "check"` and no new scene), `<<pick_member>>`, fights, consequence tags, `<<forage>>`.
+- **`requests`:** what the story asked the control layer for, empty for now. Planned: `<<pick_member>>`, fights, consequence tags, `<<forage>>`. Skill checks don't come this way (2026-12-29, replacing the planned `check` request and status): see `checks`.
 
 **Other answers:**
 
 | `status` | Meaning | What the control layer does |
 |---|---|---|
-| `check` | The click is a skill check; the frame hasn't moved | Rolls, then calls `/move` to `pass` or `fail` |
 | `unknown_snapshot` | The engine has no page for this id | Calls again with `snapshot.story` |
 | `refused` | The label or handle isn't in the re-shown scene (`reason: "label_gone"`); the answer carries that scene as it is now | Shows that scene; nothing ran |
 | `story_error` | SugarCube reported an error (the message is for reviewers and logs, never for the player) | Moves the frame to `LastResort` |

@@ -7,7 +7,8 @@
 // targets, setters, scene names (SugarCube's passage id, data-passage, the
 // hotspots' title and aria-label), variable names or stored values. Each
 // clickable element carries data-choice with its place in `choices`, each input
-// data-input with its place in `inputs`.
+// data-input with its place in `inputs`, each skill check's button data-check
+// with its place in `checks` (and a `pick` check's name data-check-who).
 
 const DROPPED = new Set([
 	'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'META', 'BASE',
@@ -47,12 +48,33 @@ function labelOf(input) {
 function read(passage) {
 	const choices = [];
 	const clickables = [];
+	const checks = [];
+	const checkParts = [];
 	let handles = 0;
 
 	// A skill check's [✓] and [✗] belong to the editor's own Test only: whatever
 	// switched them on, a player never gets them (wudlands-runtime.ts <<check>>).
 	for (const el of passage.querySelectorAll('.wud-check-author')) {
 		el.remove();
+	}
+
+	// The skill checks the scene shows, by their button's text (without the
+	// level): the server rolls them by its own reading of the story, so this
+	// only says which ones the player can see (one inside <<if>> may be hidden).
+	for (const box of passage.querySelectorAll('.wud-check')) {
+		const button = box.querySelector('button.wud-check-button');
+		if (!button || box.closest('.error-view')) {
+			continue;
+		}
+		const copy = button.cloneNode(true);
+		for (const level of copy.querySelectorAll('.wud-check-level')) {
+			level.remove();
+		}
+		const label = normalize(copy.textContent);
+		if (label) {
+			checks.push({label});
+			checkParts.push({button, who: box.querySelector('.wud-check-who')});
+		}
 	}
 
 	for (const el of passage.querySelectorAll('a, button')) {
@@ -104,7 +126,7 @@ function read(passage) {
 	inputGroups.forEach((group, i) => {
 		inputs[i] = describe(group);
 	});
-	return {choices, clickables, inputs, inputGroups};
+	return {choices, clickables, inputs, inputGroups, checks, checkParts};
 }
 
 function describe(group) {
@@ -156,6 +178,12 @@ function hotspotStyle(el) {
 function cleanHtml(passage, sceneRead) {
 	// Mark the live elements, then work on a copy.
 	sceneRead.clickables.forEach((el, i) => el.setAttribute('data-choice', String(i)));
+	(sceneRead.checkParts || []).forEach(({button, who}, i) => {
+		button.setAttribute('data-check', String(i));
+		if (who) {
+			who.setAttribute('data-check-who', String(i));
+		}
+	});
 	sceneRead.inputGroups.forEach((group, i) => {
 		for (const el of group.elements) {
 			el.setAttribute('data-input', String(i));
@@ -173,6 +201,12 @@ function cleanHtml(passage, sceneRead) {
 	const copy = passage.cloneNode(true);
 
 	sceneRead.clickables.forEach(el => el.removeAttribute('data-choice'));
+	(sceneRead.checkParts || []).forEach(({button, who}) => {
+		button.removeAttribute('data-check');
+		if (who) {
+			who.removeAttribute('data-check-who');
+		}
+	});
 	sceneRead.inputGroups.forEach(group => group.elements.forEach(el => el.removeAttribute('data-input')));
 
 	for (const el of [...copy.querySelectorAll('*')]) {
@@ -182,7 +216,9 @@ function cleanHtml(passage, sceneRead) {
 	}
 
 	for (const el of [copy, ...copy.querySelectorAll('*')]) {
-		const allowed = new Set([...ATTRIBUTES['*'], ...(ATTRIBUTES[el.tagName] || []), 'data-choice', 'data-input']);
+		const allowed = new Set([
+			...ATTRIBUTES['*'], ...(ATTRIBUTES[el.tagName] || []), 'data-choice', 'data-input', 'data-check', 'data-check-who'
+		]);
 		const hotspot = el.classList.contains('wud-hotspot') || el.classList.contains('wud-hotspots');
 		const style = hotspot ? hotspotStyle(el) : null;
 

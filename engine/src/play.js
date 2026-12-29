@@ -497,7 +497,10 @@ class Run {
 			scene: {name, tags: story && Array.isArray(story.tags) ? [...story.tags] : []},
 			html: clean.cleanHtml(this.passage(), fresh),
 			choices: fresh.choices,
-			inputs: fresh.inputGroups.map(clean.describe)
+			inputs: fresh.inputGroups.map(clean.describe),
+			// The skill checks shown, by their text: the server rolls a click on one
+			// and moves on with /move (ARCHITECTURE.md "Skill checks").
+			checks: fresh.checks
 		};
 	}
 
