@@ -500,7 +500,9 @@ class Run {
 			inputs: fresh.inputGroups.map(clean.describe),
 			// The skill checks shown, by their text: the server rolls a click on one
 			// and moves on with /move (ARCHITECTURE.md "Skill checks").
-			checks: fresh.checks
+			checks: fresh.checks,
+			// The loot shown (<<loot>>), its place and level: the server rolls it.
+			loots: fresh.loots
 		};
 	}
 

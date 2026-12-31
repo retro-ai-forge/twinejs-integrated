@@ -8,7 +8,8 @@
 // hotspots' title and aria-label), variable names or stored values. Each
 // clickable element carries data-choice with its place in `choices`, each input
 // data-input with its place in `inputs`, each skill check's button data-check
-// with its place in `checks` (and a `pick` check's name data-check-who).
+// with its place in `checks` (and a `pick` check's name data-check-who). The
+// marks of <<loot>> are read into `loots` and taken out.
 
 const DROPPED = new Set([
 	'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'META', 'BASE',
@@ -77,6 +78,12 @@ function read(passage) {
 		}
 	}
 
+	// The loot the scene gives (<<loot>>): which places and levels, no more. The
+	// server knows them from its own reading of the story and rolls what lies there.
+	const loots = [...passage.querySelectorAll('.wud-loot')]
+		.filter(el => !el.closest('.error-view'))
+		.map(el => ({place: el.getAttribute('data-place') || '', level: el.getAttribute('data-level') || ''}));
+
 	for (const el of passage.querySelectorAll('a, button')) {
 		if (el.closest('.error-view') || el.classList.contains('macro-cycle')) {
 			continue;
@@ -126,7 +133,7 @@ function read(passage) {
 	inputGroups.forEach((group, i) => {
 		inputs[i] = describe(group);
 	});
-	return {choices, clickables, inputs, inputGroups, checks, checkParts};
+	return {choices, clickables, inputs, inputGroups, checks, checkParts, loots};
 }
 
 function describe(group) {
@@ -174,6 +181,24 @@ function hotspotStyle(el) {
 	return parts.join(';');
 }
 
+const isSpace = node => node.nodeType === 3 && !node.textContent.trim();
+
+/** Takes a mark of <<loot>> out; on a line of its own, the line too. */
+function removeMark(el) {
+	let before = el.previousSibling;
+	let after = el.nextSibling;
+	while (before && isSpace(before)) {
+		before = before.previousSibling;
+	}
+	while (after && isSpace(after)) {
+		after = after.nextSibling;
+	}
+	if (after && after.nodeName === 'BR' && (!before || before.nodeName === 'BR')) {
+		after.remove();
+	}
+	el.remove();
+}
+
 /** The cleaned HTML of a scene read by read(). */
 function cleanHtml(passage, sceneRead) {
 	// Mark the live elements, then work on a copy.
@@ -208,6 +233,7 @@ function cleanHtml(passage, sceneRead) {
 		}
 	});
 	sceneRead.inputGroups.forEach(group => group.elements.forEach(el => el.removeAttribute('data-input')));
+	copy.querySelectorAll('.wud-loot').forEach(removeMark);
 
 	for (const el of [...copy.querySelectorAll('*')]) {
 		if (DROPPED.has(el.tagName.toUpperCase()) || el.closest('.error-view')) {

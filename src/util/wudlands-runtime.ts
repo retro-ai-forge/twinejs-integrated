@@ -15,6 +15,10 @@
 // (EDITOR_CHECKS_SCRIPT, added by publishStory's `editorChecks`) put [✓] and [✗]
 // after it, leading to the first and the second scene, so a writer can walk both
 // ways without a roll; the engine never shows them (engine/src/clean.js drops them).
+// And `<<loot place level>>` (ARCHITECTURE.md "Loot"): the server rolls what lies
+// there and the platform shows it outside the scene, so here it leaves only an
+// empty mark the engine reads and takes out; the editor's own Test, Run here and
+// Play write the place and the level on it, so a writer sees where loot drops.
 // It is self-contained, guards against double-registration, and never touches
 // the author's own Story JavaScript.
 
@@ -256,11 +260,35 @@ export const WUDLANDS_RUNTIME = `
 			}
 		});
 	}
+
+	// <<loot>>: a mark the engine reads (engine/src/clean.js), never shown to a player.
+	if (!Macro.has('loot')) {
+		Macro.add('loot', {
+			handler: function () {
+				var mark = document.createElement('span');
+				var place = String(this.args[0] || '');
+				var level = String(this.args[1] || '');
+
+				mark.className = 'wud-loot';
+				mark.setAttribute('data-place', place);
+				mark.setAttribute('data-level', level);
+
+				if (window.wudEditorChecks === true) {
+					mark.classList.add('wud-loot-author');
+					mark.textContent = '\u2726 Loot: ' + place.split('_').join(' ') + ', ' + level;
+					mark.title = 'Only you see this: players see what was found. Play on server rolls it.';
+				}
+
+				this.output.appendChild(mark);
+			}
+		});
+	}
 })();
 `;
 
 // The editor's own Test, Run here and Play (publishStory's `editorChecks`): a
-// check gets [✓] and [✗] after its button (WUDLANDS_RUNTIME's <<check>>).
+// check gets [✓] and [✗] after its button, loot its place and level
+// (WUDLANDS_RUNTIME's <<check>> and <<loot>>).
 // Added after the runtime, so unwrapWudlandsScript takes it off with the rest.
 export const EDITOR_CHECKS_SCRIPT = `
 ;window.wudEditorChecks = true;
@@ -425,6 +453,16 @@ export const WUDLANDS_STYLESHEET = `
 
 .passage .wud-check-pass { color: #6c6 !important; }
 .passage .wud-check-fail { color: #e66 !important; }
+
+/* --- Wudlands: loot (<<loot>>), a note for the writer in the editor's own Test --- */
+.passage .wud-loot-author {
+	display: inline-block !important;
+	padding: 0.1em 0.6em !important;
+	border: 1px dashed #c0c6d0 !important;
+	border-radius: 999px !important;
+	color: #c0c6d0 !important;
+	font-size: 0.85em !important;
+}
 
 /* A story's glow or pulse on an area stands still for players who turn motion
    down in their device's settings. */
